@@ -23,7 +23,7 @@ const BNB_PRICE = '0x0567F2323251f0Aab15c8dFb1967E4e8A7D42aeE'; // Chainlink, 8 
 
 export interface Exposed {
   address: Address;
-  holds: { token: string; amount: number; usd: number }[];
+  holds: { token: 'USDT' | 'USDC' | 'BNB'; amount: number; usd: number }[];
   total: number;
   /** transactions the address has sent */
   sent: number;
@@ -40,7 +40,7 @@ export async function lookUp(address: Address): Promise<Exposed> {
     getTransactionCount(client, { address }),
   ]);
   const amount = (n: bigint) => Number(formatUnits(n, 18));
-  const holds = [
+  const holds: Exposed['holds'] = [
     { token: 'USDT', amount: amount(usdt), usd: amount(usdt) },
     { token: 'USDC', amount: amount(usdc), usd: amount(usdc) },
     { token: 'BNB', amount: amount(bnb), usd: amount(bnb) * Number(formatUnits(price, 8)) },

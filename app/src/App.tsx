@@ -1,34 +1,51 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { Amount } from './Amount';
-import { Door, Light } from './Door';
-import { Exit } from './Exit';
+import { Dock } from './Dock';
+import { Door, type DoorHandle } from './Door';
 import { Figure, measured } from './Figure';
 import { Grains, read } from './grains';
-import { Inside } from './Inside';
-import { dollars } from './money';
-import { still, useWall, wait, type Side } from './motion';
-import { Outside } from './Outside';
+import { Icon } from './Icon';
+import { Route, Send, Wallets } from './Inside';
+import { dollars, short } from './money';
+import { Activity, DoorRules, GetPaid, Mark, Status } from './Outside';
 import { Own, type Look } from './Own';
 import { cost, plan } from './plan';
 import { overLimit, payers, sample, total, type Book } from './sample';
+import { inPrivate, inPublic, still, useScene, wait, type Side } from './scene';
 
 const kept = (b: Book) => b.balance + b.wallets.reduce((sum, w) => sum + w.usd + total(w.coming), 0);
 
+const titles: Partial<Record<Side, string>> = {
+  activity: 'Activity',
+  paid: 'Receive',
+  door: 'The door',
+  own: 'Look up an address',
+  send: 'Send',
+  route: 'New money goes to',
+};
+
+/** A block that fades with the state of the page. When it is off it is out of reach too. */
+const Show = ({ on, children, ...rest }: { on: boolean } & ComponentProps<'div'>) => (
+  <div {...rest} data-off={!on || undefined}>
+    {children}
+  </div>
+);
+
 export function App() {
   const [book, setBook] = useState<Book>(sample);
-  const [side, setSide] = useState<Side>('home');
+  const [side, setSide] = useState<Side>('intro');
   const [stranger, setStranger] = useState(false);
   const [passing, setPassing] = useState<number | null>(null);
-  const [limit, setLimit] = useState(String(sample.door.perDay));
   const [amount, setAmount] = useState('300');
   const [to, setTo] = useState('savings');
   const [hours, setHours] = useState(48);
   const [look, setLook] = useState<Look>({ at: 'start' });
 
   const stage = useRef<HTMLElement>(null);
+  const floor = useRef<HTMLCanvasElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const doorway = useRef<SVGSVGElement>(null);
+  const doorway = useRef<DoorHandle>(null);
   const outer = useRef<HTMLSpanElement>(null);
   const inner = useRef<HTMLSpanElement>(null);
   const typed = useRef<HTMLSpanElement>(null);
@@ -36,7 +53,18 @@ export function App() {
   const pouring = useRef<ReturnType<Grains['pour']>>(null);
   const live = useRef({ book, side, stranger });
   live.current = { book, side, stranger };
-  const wall = useWall(stage, side, stranger);
+
+  /** Back to the wallet, or to the first screen for someone who has not opened the door yet. */
+  const entered = useRef(false);
+  const home = useCallback(() => {
+    pouring.current?.stop();
+    pouring.current = null;
+    setStranger(false);
+    setSide(entered.current ? 'home' : 'intro');
+  }, []);
+  // An address you look up has no door and nothing private yet.
+  const own = side === 'own';
+  const { grip, flare } = useScene({ stage, door: doorway, floor, side, stranger, open: book.door.open && !own, onDown: useCallback(() => setSide('activity'), []), onHome: home });
 
   useEffect(() => {
     const g = new Grains(canvas.current!);
@@ -82,15 +110,17 @@ export function App() {
       if (!next.some((n) => n.char === before[i].char && n.size === before[i].size && Math.abs(n.x - before[i].x) < 0.5)) s.style.visibility = 'hidden';
     });
     stage.current!.dataset.crossing = '';
-    await grains.current.cross(out, before, next, doorway.current!.getBoundingClientRect());
+    setTimeout(flare, 420);
+    const whole = await grains.current.cross(out, before, next, doorway.current!.opening());
     flushSync(() => {
       setBook(after);
       setPassing(null);
     });
     inner.current?.querySelectorAll<HTMLElement>('[data-g]').forEach((s) => (s.style.visibility = ''));
     delete stage.current!.dataset.crossing;
-    grains.current.clear();
-  }, []);
+    // Cut short, the canvas is wiped already and may be in use for something else.
+    if (whole) grains.current.clear();
+  }, [flare]);
 
   const receive = useCallback((usd: number) => {
     const at = Date.now();
@@ -112,7 +142,7 @@ export function App() {
         ? b.payments.find((p) => p.id === id && !p.gone)
         : b.door.auto && b.payments.findLast((p) => !p.gone && !overLimit(b, p));
       if (!next || !b.door.open) break;
-      const early = next.at + 1500 - Date.now();
+      const early = still() ? 0 : next.at + 1500 - Date.now();
       if (early > 0 && !id) await wait(early);
       else await pass(next.id);
       await wait(30);
@@ -122,36 +152,46 @@ export function App() {
   const { open, auto, perDay } = book.door;
   useEffect(() => void through(), [through, open, auto, perDay, book.payments.length]);
 
-  // The sample opens its door and is paid once, so the first thing you see is a payment going through.
-  useEffect(() => {
-    const open = setTimeout(() => setBook((b) => ({ ...b, door: { ...b.door, open: true } })), 450);
-    const paid = setTimeout(() => receive(120), 1700);
-    return () => {
-      clearTimeout(open);
-      clearTimeout(paid);
-    };
-  }, [receive]);
+  /** Opens the sample's door and pays it once, so the first thing you see is a payment going through. */
+  const enter = () => {
+    entered.current = true;
+    setBook((b) => ({ ...b, door: { ...b.door, open: true } }));
+    setTimeout(() => setSide('home'), still() ? 0 : 520);
+    setTimeout(() => receive(120), still() ? 0 : 1700);
+  };
 
   // Whoever moves on does not wait for the grains: the crossing ends and the payment is through.
-  useEffect(() => grains.current?.clear(), [side, stranger]);
+  useEffect(() => grains.current?.clear(), [side]);
 
-  const home = useCallback(() => {
-    pouring.current?.stop();
-    pouring.current = null;
-    setSide('home');
-  }, []);
+  // To a stranger the private balance is dust.
+  useEffect(() => {
+    const z = inner.current;
+    if (!stranger || !z) return;
+    const g = grains.current!;
+    g.clear();
+    const gather = g.cover(read(z), z, !still());
+    stage.current!.dataset.covered = '';
+    return () => {
+      gather().then(() => {
+        delete stage.current!.dataset.covered;
+        g.clear();
+      });
+    };
+  }, [stranger]);
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') home();
+      if (e.key === 'Escape' && live.current.side !== 'intro') home();
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, [home]);
 
   const usd = Math.min(Number(amount) || 0, book.balance);
-  const others = useMemo(() => book.wallets.flatMap((w) => (w.id === to ? [] : w.coming.map((p) => p.at))), [book.wallets, to]);
-  const parts = useMemo(() => plan(usd, hours, others), [usd, hours, others]);
-  const leaving = parts.reduce((sum, p) => sum + p.usd, 0);
+  const over = Number(amount) > book.balance;
+  const others = useMemo(() => book.wallets.flatMap((w) => (w.id === to ? [] : w.coming)), [book.wallets, to]);
+  const parts = useMemo(() => plan(usd, hours, others.map((p) => p.at)), [usd, hours, others]);
+  const leaving = total(parts);
 
   const slide = (p: number, exit: DOMRect) => {
     if (still() || !typed.current || !grains.current) return;
@@ -181,7 +221,7 @@ export function App() {
   const add = (address: string) => {
     const known = book.wallets.find((w) => w.address.toLowerCase() === address.toLowerCase());
     if (known) return known.id;
-    setBook((b) => ({ ...b, wallets: [...b.wallets, { id: address, name: `Wallet ${b.wallets.length}`, address, usd: 0, coming: [] }] }));
+    setBook((b) => ({ ...b, wallets: [...b.wallets, { id: address, name: `Wallet ${b.wallets.length}`, address, usd: 0, holds: 'USDT', coming: [] }] }));
     return address;
   };
   /** Money meant for a wallet goes on only when the owner says so. */
@@ -190,147 +230,166 @@ export function App() {
     setAmount(book.waiting.toFixed(2));
     setSide('send');
   };
-  const door = (change: Partial<Book['door']>) => setBook((b) => ({ ...b, door: { ...b.door, ...change } }));
+  const sendTo = (id: string) => {
+    setTo(id);
+    setSide('send');
+  };
+  const rule = (change: Partial<Book['door']>) => setBook((b) => ({ ...b, door: { ...b.door, ...change } }));
   const route = book.wallets.find((w) => w.id === book.route);
-  const working = side === 'send' || side === 'route';
+  const title = stranger ? 'What a stranger sees' : titles[side];
+  const watch = { book, passing, onPass: through };
+  const close = (
+    <button className="round" aria-label="Close" onClick={home}>
+      <Icon name="close" />
+    </button>
+  );
 
   return (
-    <main
-      ref={stage}
-      className="stage"
-      data-side={side}
-      data-stranger={stranger || undefined}
-      style={{ '--open': book.door.open && side !== 'own' ? 1 : 0 } as CSSProperties}
-    >
-      <header className="top">
-        <a className="mark" href="./">
-          <svg viewBox="0 0 16 22" aria-hidden="true">
-            <path d="M0 22V8a8 8 0 0 1 16 0v14z" />
+    <main ref={stage} className="stage" data-side={side} data-stranger={stranger || undefined}>
+      <div className="day" />
+
+      <header className="bar">
+        <Show on={!title || inPrivate(side)} className="bar-home">
+          <svg className="tile" viewBox="0 0 42 42" aria-hidden="true">
+            <Mark />
           </svg>
-          Postern
-          {side !== 'own' && (
-            <i>
-              sample<span className="extra"> money</span>
-            </i>
+          {side === 'intro' || own ? (
+            <strong className="name">Postern</strong>
+          ) : (
+            <button className="who" onClick={() => setSide('own')}>
+              <small>Sample wallet</small>
+              <b>
+                {short(book.address)}
+                <Icon name="down" />
+              </b>
+              <span className="sr">Look up another address</span>
+            </button>
           )}
-        </a>
-        {side === 'home' ? (
-          <span className="choice" role="group" aria-label="See this page as">
-            <button aria-pressed={!stranger} onClick={() => setStranger(false)}>
-              You
-            </button>
-            <button aria-pressed={stranger} onClick={() => setStranger(true)}>
-              Stranger
-            </button>
-          </span>
-        ) : (
-          <button className="text" onClick={home}>
-            {working ? 'Cancel' : 'Done'}
-          </button>
-        )}
+          {side !== 'intro' && !own && (
+            <>
+              <button className="round narrow" aria-label="Activity" onClick={() => setSide('activity')}>
+                <Icon name="history" />
+              </button>
+              <button className="round" aria-label="See it as a stranger" onClick={() => setStranger(true)}>
+                <Icon name="eye" />
+                <span className="wide">See it as a stranger</span>
+              </button>
+            </>
+          )}
+        </Show>
+        <Show on={!!title && !inPrivate(side)} className="bar-title">
+          <h1>{title}</h1>
+          {close}
+        </Show>
       </header>
 
-      <section className="outside" aria-label="What anyone can see">
-        {side === 'own' ? (
-          <Own look={look} onLook={setLook} />
-        ) : (
-          <Outside book={book} side={side} stranger={stranger} passing={passing} go={setSide} onPay={() => receive(120)} onPass={through} onDoor={door} />
-        )}
+      <section className="public" aria-label="What anyone can see">
+        <Show on={side === 'intro'} className="welcome">
+          <h1>Private money for a public address</h1>
+          <p>People pay the BNB address they already know. Postern moves it through shielded ZEC into wallets with no direct link back on chain.</p>
+        </Show>
+        <Show on={side !== 'intro' && (!own || look.at === 'read')} className="hero">
+          <p className="label">{own ? 'Anyone can see' : 'Public balance'}</p>
+          <Figure ref={outer} value={own && look.at === 'read' ? look.found.total : book.outside} />
+          <Show on={!stranger && !own} className="under">
+            <Status {...watch} onPay={() => receive(120)} />
+          </Show>
+        </Show>
+        <Show on={stranger || side === 'activity'} className="pane activity" role="region" aria-label="Payments" tabIndex={0}>
+          <Activity {...watch} stranger={stranger} />
+        </Show>
+        <Show on={inPublic(side) && side !== 'activity' && !stranger} className="pane">
+          {side === 'paid' && <GetPaid address={book.address} />}
+          {side === 'door' && <DoorRules book={book} onDoor={rule} />}
+          {side === 'own' && <Own look={look} onLook={setLook} />}
+        </Show>
       </section>
 
-      <section className="inside" aria-label="What only you can see">
-        <Light />
-        <div className="inside-head">
-          <div className="inside-figure">
-            {side === 'send' ? (
-              <Amount ref={typed} value={amount} label="Amount to send, in dollars" onChange={setAmount} />
-            ) : (
-              <Figure ref={inner} value={kept(book)} />
-            )}
-          </div>
-          <p className="label">
-            {side === 'send' ? (
-              <>
-                <span>of ${dollars(book.balance)}</span>
-                <button className="text small-only" onClick={home}>
-                  Cancel
-                </button>
-              </>
-            ) : side === 'route' ? (
-              <>
-                <span>Only you can see</span>
-                <button className="text small-only" onClick={home}>
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <>
-                <span>Only you can see</span>
-                <span>
-                  <span className="extra">New money </span>
-                  <button className="text" onClick={() => setSide('route')}>
-                    {route ? `goes to ${route.name}` : 'stays here'}
-                  </button>
-                </span>
-              </>
-            )}
-          </p>
+      <section className="night" aria-label="What only you can see">
+        <div className="floor" aria-hidden="true">
+          <canvas ref={floor} />
         </div>
-        <div className="inside-body" role="region" aria-label={side === 'send' ? 'Where it goes' : 'Your wallets'} tabIndex={0}>
-          <Inside
-            book={book}
-            side={side}
-            to={to}
-            hours={hours}
-            parts={parts}
-            left={usd - leaving}
-            others={others}
-            onTo={setTo}
-            onHours={setHours}
-            onAdd={add}
-            onApprove={approve}
-            onRoute={(id) => {
-              setBook((b) => ({ ...b, route: id, waiting: id === 'stay' ? 0 : b.waiting }));
-              setTimeout(home, still() ? 0 : 220);
-            }}
-          />
-        </div>
-        <p className="nobody" aria-hidden={!stranger && side !== 'own'}>
-          {stranger ? 'A stranger sees nothing on this side.' : 'This side would be yours. Nobody else could read it.'}
-        </p>
-      </section>
-
-      <div className="wall">
-        <div className="grip" role="separator" aria-orientation="horizontal" aria-label="Move the wall" tabIndex={side === 'home' && !stranger ? 0 : -1} {...wall} />
-        <div className="outside-figure">
-          <p className="label">
-            <span>{side === 'door' ? 'Most that can leave in a day' : 'Anyone can see'}</span>
-          </p>
-          {side === 'door' ? (
-            <Amount
-              value={limit}
-              label="Most that can leave in a day, in dollars"
-              onChange={(v) => {
-                setLimit(v);
-                door({ perDay: Number(v) || 0 });
+        <Show on={side === 'intro'} className="welcome-actions">
+          <button className="button gold" onClick={enter}>
+            Open the door
+          </button>
+          <button className="button glass" onClick={() => setSide('own')}>
+            <Icon name="search" />
+            Look up an address
+          </button>
+          <p>Sample money. Nothing here is real yet.</p>
+        </Show>
+        <Show on={inPrivate(side)} className="night-bar">
+          <h1>{titles[side]}</h1>
+          {close}
+        </Show>
+        <Show on={side !== 'intro'} className="hero">
+          {side !== 'send' && <p className="label">Private balance</p>}
+          {side === 'send' ? <Amount ref={typed} value={amount} over={over} label="Amount to send, in dollars" onChange={setAmount} /> : <Figure ref={inner} value={own ? 0 : kept(book)} />}
+          <Show on={!own} className="under">
+            {side === 'send' ? (
+              <button className="chip" onClick={() => setAmount(String(Math.floor(book.balance / 10) * 10))}>
+                ${dollars(book.balance)} shielded
+                <b>Max</b>
+              </button>
+            ) : (
+              <button className="chip" disabled={stranger} aria-expanded={side === 'route'} onClick={() => setSide(side === 'route' ? 'home' : 'route')}>
+                {route ? `New money goes to ${route.name}` : 'New money stays here'}
+                <Icon name="down" />
+              </button>
+            )}
+          </Show>
+        </Show>
+        <Show on={side !== 'intro' && !own && !stranger} className="night-body" role="region" aria-label={side === 'send' ? 'Where it goes' : 'Your wallets'} tabIndex={0}>
+          {inPrivate(side) || <Wallets book={book} onApprove={approve} onSend={sendTo} />}
+          {side === 'send' && <Send book={book} to={to} hours={hours} parts={parts} left={usd - leaving} others={others} onTo={setTo} onHours={setHours} onAdd={add} />}
+          {side === 'route' && (
+            <Route
+              book={book}
+              onAdd={add}
+              onRoute={(id) => {
+                setBook((b) => ({ ...b, route: id, waiting: id === 'stay' ? 0 : b.waiting }));
+                setTimeout(home, still() ? 0 : 260);
               }}
             />
-          ) : (
-            <Figure ref={outer} value={side === 'own' ? (look.at === 'read' ? look.found.total : 0) : book.outside} />
           )}
-        </div>
-        <Door ref={doorway} open={book.door.open && side !== 'own'} perDay={book.door.perDay} fixed={side === 'own' || stranger} onClick={() => setSide(side === 'door' ? 'home' : 'door')} />
+        </Show>
+        <Show on={stranger} className="nobody">
+          <p>
+            <Icon name="hidden" />
+            Nothing on this side is public.
+          </p>
+        </Show>
+      </section>
+
+      <div className="wall" {...grip}>
+        <button className="door" disabled={stranger || side === 'intro'} onClick={() => setSide(side === 'door' ? 'home' : 'door')}>
+          <span className="sr">{book.door.open ? 'The door is open.' : 'The door is shut.'} Its rules.</span>
+          <Door ref={doorway} />
+          <Show on={side === 'home' || side === 'route'} className="flanks">
+            <span>
+              <small>Door</small>
+              {book.door.open ? 'Open' : 'Shut'}
+            </span>
+            <span>
+              <small>Today</small>${book.door.used.toLocaleString('en-US')} of ${perDay.toLocaleString('en-US')}
+            </span>
+          </Show>
+        </button>
       </div>
 
-      <Exit
-        sliding={side === 'send'}
-        ready={parts.length > 0}
-        label={`Send $${dollars(leaving)}`}
-        onOpen={() => setSide('send')}
-        onSlide={slide}
-        onCancel={calm}
-        onSent={sent}
-      />
+      <Show on={!stranger && side !== 'intro' && !own} className="dock-place">
+        <Dock
+          sliding={side === 'send'}
+          ready={parts.length > 0 && !over}
+          word={over ? 'More than is shielded' : parts.length ? `Slide to send $${leaving.toLocaleString('en-US')}` : 'Enter an amount'}
+          onReceive={() => setSide(side === 'paid' ? 'home' : 'paid')}
+          onSend={() => setSide('send')}
+          onSlide={slide}
+          onCancel={calm}
+          onSent={sent}
+        />
+      </Show>
       <canvas ref={canvas} className="grains" aria-hidden="true" />
     </main>
   );

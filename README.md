@@ -4,8 +4,9 @@ Postern lets a BNB Chain address that people already know keep receiving money w
 
 - `contracts`: the contract that empties the known address
 - `app`: the site
+- `desk`: stands in for NEAR's swap service on the test networks, and moves what lands at open doors
 
-The site shows sample money for now. "Look up yours" is live: it reads any address from BNB Chain and shows what strangers can see. The payout rules and the address checks are the real ones.
+The site shows sample money for now. "Look up an address" is live: it reads any address from BNB Chain and shows what strangers can see. The payout rules and the address checks are the real ones.
 
 ## How a move works
 
@@ -14,6 +15,8 @@ The site shows sample money for now. "Look up yours" is live: it reads any addre
 3. The quote is handed to the contract. The contract writes the quote out again from its own values, checks NEAR's signature on it, checks the owner's rule, and sends the tokens to that deposit address.
 
 Whoever hands in the quote cannot change where the money goes. USDT and USDC that arrive later can follow without another signature, because the owner approved the contract once. BNB cannot be approved that way, so the owner sends it in one tap.
+
+Every event names the block of the owner's event before it. The site starts from the latest one and reads back from there, so a public node is enough and no server has to keep an index.
 
 ## Where the money can go
 
@@ -46,23 +49,50 @@ The door leads into one private balance: shielded ZEC in a wallet only the owner
 - The door's Zcash address is public. It should not be used for another door or as a refund address.
 - Listed tokens other than BNB must be dollar stablecoins with 18 decimals, because one daily cap covers them all.
 
-## Run it
+## Run the site
+
+You need Node 22.18 or newer.
 
 ```
-cd app
 npm install
 npm run dev
+```
+
+## Run it on the test networks
+
+NEAR Intents has no test network, so two things stand in there:
+
+- `TestNetwork.sol` deploys the same contract with test USDT and USDC that anyone can make. Next to it is a second copy with the settings of BNB Chain. Hand that one a quote from NEAR's live service and it accepts NEAR's signature, then stops at the transfer, because the real dollars are not on this network.
+- `desk` answers with quotes in NEAR's format, signed with a key of its own. It also gives visitors test money and moves what lands at open doors.
+
+Make the desk's keys. This prints two public values and keeps the secret in `desk/.env`, which git leaves out:
+
+```
+npm run keys -w desk
+```
+
+Deploy with [Foundry](https://getfoundry.sh), from any wallet with 0.01 test BNB. The command asks for its private key and does not store it. The last value is the key the desk signs quotes with:
+
+```
+cd contracts
+forge create src/testnet/TestNetwork.sol:TestNetwork --rpc-url https://bsc-testnet-rpc.publicnode.com --legacy --interactive --broadcast --constructor-args 0x...
+```
+
+Put the address it prints in `app/src/network.json`, send the desk's own address 0.02 test BNB, and start the desk:
+
+```
+npm run desk
 ```
 
 ## Run the tests
 
 ```
 cd contracts && forge test
-cd app && npm test
+npm test
 ```
 
-The contract tests check a signature NEAR published for its own SDK, compare the signed text with the output of that SDK, and compare random signatures with Foundry's. The site's tests use address vectors published by Zcash.
+The contract tests check a signature NEAR published for its own SDK, compare the signed text with the output of that SDK, and compare random signatures with Foundry's. The site's tests use address vectors published by Zcash. The desk's tests start a private chain with Foundry, deploy everything on it, and pay an open door.
 
 ## License
 
-MIT. The typeface is Overused Grotesk, under the SIL Open Font License in `app/src/fonts/OFL.txt`.
+MIT. The typeface is Overused Grotesk, under the SIL Open Font License in `app/src/fonts/OFL.txt`. The token logos in `app/src/tokens` come from `cryptocurrency-icons`, under CC0.

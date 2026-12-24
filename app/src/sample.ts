@@ -15,6 +15,8 @@ export interface Wallet {
   name: string;
   address: string;
   usd: number;
+  /** the token it keeps its dollars in */
+  holds: 'USDT' | 'USDC';
   /** on its way here, not arrived yet */
   coming: Part[];
   /** why a payment here would tie the two sides together */
@@ -57,9 +59,9 @@ export const sample: Book = {
     { id: 1, usd: 60, token: 'USDT', from: '0xA40f9B7718DE25c06A3B8F1E4c9D27056fb8c132', at: now - 9.4 * day, gone: now - 9.39 * day },
   ],
   wallets: [
-    { id: 'savings', name: 'Savings', address: '0x9C04E17Ba62d5F3308CD91e47aB0f86C25D341Fa', usd: 1200, coming: [] },
-    { id: 'rent', name: 'Rent', address: '0x1F77bc4e09A8d25376f1c0e94d6b3a8157C9e210', usd: 300, coming: [] },
-    { id: 'exchange', name: 'Exchange', address: '0x7AD3508EC61F94b27D0A5cE83b19f246D07c58B6', usd: 0, coming: [], linked: 'Your old address has paid this one. Sending here ties the two together.' },
+    { id: 'savings', name: 'Savings', address: '0x9C04E17Ba62d5F3308CD91e47aB0f86C25D341Fa', usd: 1200, holds: 'USDT', coming: [] },
+    { id: 'rent', name: 'Rent', address: '0x1F77bc4e09A8d25376f1c0e94d6b3a8157C9e210', usd: 300, holds: 'USDC', coming: [] },
+    { id: 'exchange', name: 'Exchange', address: '0x7AD3508EC61F94b27D0A5cE83b19f246D07c58B6', usd: 0, holds: 'USDT', coming: [], linked: 'Your old address has paid this one. Sending here ties the two together.' },
   ],
   route: 'stay',
   waiting: 0,

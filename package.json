@@ -1,0 +1,10 @@
+{
+  "name": "postern",
+  "private": true,
+  "workspaces": ["app", "desk"],
+  "scripts": {
+    "dev": "npm run dev -w app",
+    "desk": "npm start -w desk",
+    "test": "npm test --workspaces"
+  }
+}
