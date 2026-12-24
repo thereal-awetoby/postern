@@ -11,6 +11,9 @@ interface Vm {
     function expectEmit(address emitter) external;
     function expectRevert(bytes4 reason) external;
     function prank(address sender) external;
+    function startPrank(address sender) external;
+    function stopPrank() external;
+    function roll(uint256 blockNumber) external;
     function replace(string calldata input, string calldata from, string calldata to)
         external
         pure
@@ -148,6 +151,7 @@ contract PosternTest is Signing {
     address private constant ALICE = address(0xA11CE);
     address private constant KEEPER = address(0xBEEF);
     address private constant STRANGER = address(0xBAD);
+    address private constant MISSING = address(0x404); // no contract is there
     address private constant DEPOSIT = 0x52908400098527886E0F7030069857D2E4169EE7;
     string private constant SHIELDED = "u1madeupforthistest";
     string private constant USDT_ID = "nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near";
@@ -168,12 +172,13 @@ contract PosternTest is Signing {
         refusing = new RefusingToken();
         list = new SanctionsList();
 
-        address[] memory tokens = new address[](3);
-        string[] memory ids = new string[](3);
+        address[] memory tokens = new address[](4);
+        string[] memory ids = new string[](4);
         (tokens[0], ids[0]) = (address(usdt), USDT_ID);
         (tokens[1], ids[1]) = (address(0), BNB_ID);
         (tokens[2], ids[2]) = (address(refusing), "nep141:refusing");
-        for (uint256 i = 0; i < 3; ++i) {
+        (tokens[3], ids[3]) = (MISSING, "nep141:missing");
+        for (uint256 i = 0; i < 4; ++i) {
             idOf[tokens[i]] = ids[i];
         }
         postern = new Postern(new NearSignature(publicKey), list, tokens, ids);
@@ -235,9 +240,43 @@ contract PosternTest is Signing {
 
     function test_openingPublishesTheWholeZcashAddress() public {
         vm.expectEmit(address(postern));
-        emit Postern.Opened(STRANGER, SHIELDED, KEEPER, 300, 60 ether);
+        emit Postern.Opened(STRANGER, SHIELDED, KEEPER, 300, 60 ether, 0);
         vm.prank(STRANGER);
         postern.open(SHIELDED, KEEPER, 300, 60 ether);
+    }
+
+    /// Every event names the block of the one before it, so an owner's history can be read backwards.
+    function test_eachEventPointsToTheOneBefore() public {
+        Postern.Quote memory q = signed(quote());
+        vm.roll(70); // setUp opened the door in block 1
+        vm.expectEmit(address(postern));
+        emit Postern.Moved(ALICE, address(usdt), 25 ether, DEPOSIT, 1);
+        vm.prank(KEEPER);
+        postern.move(q);
+
+        vm.roll(90);
+        vm.expectEmit(address(postern));
+        emit Postern.Closed(ALICE, 70);
+        vm.prank(ALICE);
+        postern.close();
+
+        vm.expectEmit(address(postern));
+        emit Postern.Opened(ALICE, SHIELDED, KEEPER, 300, 60 ether, 90);
+        vm.prank(ALICE);
+        postern.open(SHIELDED, KEEPER, 300, 60 ether);
+    }
+
+    /// Closing and opening again on the same day does not start a new daily limit.
+    function test_closingDoesNotResetTheDailyCap() public {
+        pull(DEPOSIT, NOW);
+        pull(address(1), NOW);
+        vm.startPrank(ALICE);
+        postern.close();
+        postern.open(SHIELDED, KEEPER, 300, 60 ether);
+        vm.stopPrank();
+        Postern.Quote memory q = quote();
+        q.depositAddress = STRANGER;
+        refuse(signed(q), KEEPER, Postern.OverDailyCap.selector);
     }
 
     function test_theOwnerCanPointTheDoorAtAnotherZcashWallet() public {
@@ -430,6 +469,8 @@ contract PosternTest is Signing {
     function test_refusesATransferThatFails() public {
         Postern.Quote memory q = quote();
         q.token = address(refusing);
+        refuse(signed(q), KEEPER, Postern.TransferFailed.selector);
+        q.token = MISSING;
         refuse(signed(q), KEEPER, Postern.TransferFailed.selector);
     }
 

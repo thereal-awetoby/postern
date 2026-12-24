@@ -1,0 +1,25 @@
+{
+  "name": "desk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "keys": "node src/main.ts keys",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.1",
+    "@noble/hashes": "1.8.0",
+    "@scure/base": "1.2.6",
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

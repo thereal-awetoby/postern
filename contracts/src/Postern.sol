@@ -15,7 +15,8 @@ contract Postern {
         bytes32 destination; // keccak256 of the owner's shielded address
         address keeper; // may trigger moves besides the owner; zero means anyone
         uint16 maxCostBps; // the most a swap may cost, by the dollar values in the quote
-        uint64 day;
+        uint32 day;
+        uint48 last; // the block of this owner's latest event
         uint128 dailyCap; // tokens that may be pulled in one UTC day
         uint128 pulled;
     }
@@ -60,9 +61,18 @@ contract Postern {
     mapping(address owner => Rule) public rules;
     mapping(address depositAddress => bool) public used;
 
-    event Opened(address indexed owner, string zcashAddress, address keeper, uint16 maxCostBps, uint128 dailyCap);
-    event Closed(address indexed owner);
-    event Moved(address indexed owner, address indexed token, uint256 amount, address depositAddress);
+    /// `previous` is the block of the owner's event before this one. Starting from `last`, a site can
+    /// read an owner's whole history from any node, with no server that keeps an index.
+    event Opened(
+        address indexed owner,
+        string zcashAddress,
+        address keeper,
+        uint16 maxCostBps,
+        uint128 dailyCap,
+        uint256 previous
+    );
+    event Closed(address indexed owner, uint256 previous);
+    event Moved(address indexed owner, address indexed token, uint256 amount, address depositAddress, uint256 previous);
 
     error Shut();
     error Flagged();
@@ -100,12 +110,14 @@ contract Postern {
         rule.keeper = keeper;
         rule.maxCostBps = maxCostBps;
         rule.dailyCap = dailyCap;
-        emit Opened(msg.sender, zcashAddress, keeper, maxCostBps, dailyCap);
+        emit Opened(msg.sender, zcashAddress, keeper, maxCostBps, dailyCap, _step(rule));
     }
 
     function close() external {
-        delete rules[msg.sender];
-        emit Closed(msg.sender);
+        Rule storage rule = rules[msg.sender];
+        uint256 previous = _step(rule);
+        rule.destination = 0;
+        emit Closed(msg.sender, previous);
     }
 
     /// Tokens are pulled with the owner's approval. BNB is sent along by the owner.
@@ -128,7 +140,7 @@ contract Postern {
         if (leastOutUsd * 10_000 < _usd(q.amountInUsd) * (10_000 - rule.maxCostBps)) revert TooExpensive();
 
         used[q.depositAddress] = true;
-        emit Moved(q.owner, q.token, q.amountIn, q.depositAddress);
+        emit Moved(q.owner, q.token, q.amountIn, q.depositAddress, _step(rule));
         if (q.token == address(0)) {
             if (msg.sender != q.owner || msg.value != q.amountIn) revert WrongValue();
             (bool sent,) = q.depositAddress.call{value: msg.value}("");
@@ -172,19 +184,25 @@ contract Postern {
         return bytes.concat(a, b, c);
     }
 
+    function _step(Rule storage rule) private returns (uint256 previous) {
+        previous = rule.last;
+        rule.last = uint48(block.number);
+    }
+
     /// The cap counts tokens, not the quote's dollar values, so it holds even if NEAR's key is stolen.
     function _count(Rule storage rule, uint256 amount) private {
-        uint64 today = uint64(block.timestamp / 1 days);
+        uint32 today = uint32(block.timestamp / 1 days);
         uint256 total = (rule.day == today ? rule.pulled : 0) + amount;
         if (total > rule.dailyCap) revert OverDailyCap();
         rule.day = today;
         rule.pulled = uint128(total);
     }
 
+    /// Every token here answers true when it has moved. No answer means there is no token at all.
     function _pull(address token, address from, address to, uint256 amount) private {
         // transferFrom(address,address,uint256)
         (bool ok, bytes memory out) = token.call(abi.encodeWithSelector(0x23b872dd, from, to, amount));
-        if (!ok || (out.length != 0 && !abi.decode(out, (bool)))) revert TransferFailed();
+        if (!ok || out.length != 32 || !abi.decode(out, (bool))) revert TransferFailed();
     }
 
     /// True for a unified address: u1…, or utest1… on Zcash's test network. A t-address would leave

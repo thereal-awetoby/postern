@@ -1,7 +1,10 @@
 import { isAddress } from 'viem';
+import { Badge, Row } from './Controls';
+import { Figure } from './Figure';
 import type { Exposed } from './lib/bnb';
 import { dollars, short } from './money';
 import { Paste } from './Paste';
+import { Token } from './Token';
 
 export type Look = { at: 'start' } | { at: 'reading' | 'failed'; address: string } | { at: 'read'; found: Exposed };
 
@@ -19,42 +22,47 @@ export function Own({ look, onLook }: { look: Look; onLook: (look: Look) => void
   };
 
   return (
-    <div className="pane own">
-      <h2>See what your own address gives away</h2>
-      <div className="line-in">
+    <>
+      <div className="card">
         <Paste
           label="A BNB address"
-          hint="Paste a BNB address"
+          hint="Any BNB address"
           fault={(text) => (text.length >= 42 && !isAddress(text) ? 'That is not a BNB address.' : null)}
           whole={(text) => isAddress(text)}
           onDone={read}
         />
       </div>
-      {look.at === 'reading' && <p className="quiet">Reading {short(look.address)} from BNB Chain</p>}
+      {look.at === 'start' && <p className="hint">See what your own address gives away. This reads BNB Chain, and nothing is stored.</p>}
+      {look.at === 'reading' && <p className="hint">Reading {short(look.address)} from BNB Chain</p>}
       {look.at === 'failed' && (
-        <p>
-          BNB Chain did not answer.{' '}
-          <button className="text" onClick={() => read(look.address)}>
+        <p className="hint">
+          BNB Chain did not answer.
+          <button className="small-button" onClick={() => read(look.address)}>
             Try again
           </button>
         </p>
       )}
       {look.at === 'read' && (
-        <ul className="rows">
-          {look.found.holds.map((h) => (
-            <li key={h.token}>
-              <span>
-                {h.amount.toLocaleString('en-US', { maximumFractionDigits: h.token === 'BNB' ? 4 : 2 })} {h.token}
-              </span>
-              <span className="end quiet">${dollars(h.usd)}</span>
+        <div className="card found">
+          <p className="label">Anyone can see</p>
+          <Figure value={look.found.total} />
+          <ul className="list">
+            {look.found.holds.map((h) => (
+              <li key={h.token}>
+                <Row
+                  picture={<Token name={h.token} />}
+                  title={h.token}
+                  note={h.amount.toLocaleString('en-US', { maximumFractionDigits: h.token === 'BNB' ? 4 : 2 })}
+                  end={<b>${dollars(h.usd)}</b>}
+                />
+              </li>
+            ))}
+            <li>
+              <Row picture={<Badge name="history" />} title={`${look.found.sent.toLocaleString('en-US')} transactions`} note="Every one open to read" />
             </li>
-          ))}
-          <li>
-            <span>Transactions sent</span>
-            <span className="end quiet">{look.found.sent.toLocaleString('en-US')}, all of them open to read</span>
-          </li>
-        </ul>
+          </ul>
+        </div>
       )}
-    </div>
+    </>
   );
 }
