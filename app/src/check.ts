@@ -1,5 +1,5 @@
 import { isAddress } from 'viem';
-import type { Book, Payment } from './sample';
+import type { Book, Payment } from './book.ts';
 import { open, shielded } from './zcash.ts';
 
 /** What is wrong with a BNB address as a place for private money, or nothing. */
@@ -10,9 +10,11 @@ export function faultOf(text: string, book: Book): string | null {
 }
 
 /** What is wrong with a Zcash address as the place behind the door, or nothing. */
-export function faultOfZcash(text: string): string | null {
-  if (/^t/i.test(text)) return 'That one is public. Use an address that starts with u1.';
-  if (!'utest1'.startsWith(text.slice(0, 6)) && !text.startsWith('u1')) return 'Use an address that starts with u1.';
+export function faultOfZcash(text: string, test = false): string | null {
+  const start = test ? 'utest1' : 'u1';
+  if (/^t/i.test(text)) return `That one is public. Use an address that starts with ${start}.`;
+  if (test && text.startsWith('u1')) return 'That one is for real ZEC. Here it has to start with utest1.';
+  if (!start.startsWith(text.slice(0, start.length))) return `Use an address that starts with ${start}.`;
   if (text.length > 30 && !open(text)) return 'That address is cut short or has a typo.';
   if (text.length > 30 && !shielded(text)) return 'ZEC sent to that one would arrive in public. Use another.';
   return null;

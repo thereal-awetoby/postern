@@ -40,6 +40,8 @@ export interface SignedQuote {
     deadline: string;
     timeWhenInactive: string;
     depositAddress: string;
+    /** has to go along with the deposit, on chains that have memos */
+    depositMemo?: string;
   };
 }
 
@@ -106,30 +108,44 @@ export interface Ask {
   maxCostBps: number;
 }
 
-/** Asks for a signed quote from a BNB Chain token to ZEC. `service` is NEAR's address, or our test desk's. */
-export async function askForQuote(service: string, { from, amount, owner, zcashAddress, maxCostBps }: Ask): Promise<SignedQuote> {
+type Request = Omit<SignedQuote['quoteRequest'], 'dry' | 'depositType' | 'refundType' | 'recipientType' | 'deadline'>;
+
+async function ask(service: string, request: Request): Promise<SignedQuote> {
   const response = await fetch(`${service}/v0/quote`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       dry: false,
-      swapType: 'EXACT_INPUT',
-      // The price may move by this much before the swap is called off. It counts toward the owner's limit.
-      slippageTolerance: Math.min(100, maxCostBps >> 1),
-      originAsset: from,
       depositType: 'ORIGIN_CHAIN',
-      destinationAsset: ZEC,
-      amount: String(amount),
-      refundTo: owner,
       refundType: 'ORIGIN_CHAIN',
-      recipient: zcashAddress,
       recipientType: 'DESTINATION_CHAIN',
       deadline: new Date(Date.now() + 2 * 36e5).toISOString(),
       quoteWaitingTimeMs: 3000,
       referral: 'postern',
+      ...request,
     }),
   });
   const answer = (await response.json()) as SignedQuote & { message?: string };
   if (!response.ok) throw new Error(answer.message ?? `the quote service answered ${response.status}`);
   return answer;
 }
+
+/** Asks for a signed quote from a BNB Chain token to ZEC. `service` is NEAR's address, or our test desk's. */
+export const askForQuote = (service: string, { from, amount, owner, zcashAddress, maxCostBps }: Ask) =>
+  ask(service, {
+    swapType: 'EXACT_INPUT',
+    // The price may move by this much before the swap is called off. It counts toward the owner's limit.
+    slippageTolerance: Math.min(100, Math.floor(maxCostBps / 3)),
+    originAsset: from,
+    destinationAsset: ZEC,
+    amount: String(amount),
+    refundTo: owner,
+    recipient: zcashAddress,
+  });
+
+/**
+ * Asks for a quote from ZEC back to an exact amount of a BNB Chain token. `zcashAddress` takes the
+ * refund if there is one. NEAR shows it, so it has to be one that was never used before.
+ */
+export const askForReturn = (service: string, { to, amount, owner, zcashAddress }: { to: string; amount: bigint; owner: Address; zcashAddress: string }) =>
+  ask(service, { swapType: 'EXACT_OUTPUT', slippageTolerance: 100, originAsset: ZEC, destinationAsset: to, amount: String(amount), refundTo: zcashAddress, recipient: owner });

@@ -1,0 +1,31 @@
+# The site and the test desk, both on Render's free plan:
+# https://render.com/deploy?repo=https://github.com/thereal-awetoby/postern
+services:
+  - type: web
+    name: postern
+    runtime: static
+    buildCommand: npm ci && npm run build -w app
+    staticPublishPath: app/dist
+    buildFilter:
+      paths: [app/**, package-lock.json]
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_DESK
+        fromService:
+          type: web
+          name: postern-desk
+          envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: postern-desk
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: desk/Dockerfile
+    buildFilter:
+      paths: [desk/**, contracts/src/**, contracts/foundry.toml, app/src/*.json, app/src/zcash.ts, app/src/lib/near.ts, app/src/lib/testnet.ts, package-lock.json]
+    envVars:
+      # Everything the desk owns is made from this. Render makes it up and keeps it.
+      - key: DESK_SECRET
+        generateValue: true
