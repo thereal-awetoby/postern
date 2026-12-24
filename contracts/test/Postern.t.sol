@@ -10,6 +10,7 @@ interface Vm {
     function deal(address who, uint256 amount) external;
     function expectEmit(address emitter) external;
     function expectRevert(bytes4 reason) external;
+    function expectRevert(bytes calldata reason) external;
     function prank(address sender) external;
     function startPrank(address sender) external;
     function stopPrank() external;

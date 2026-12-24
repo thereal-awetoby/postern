@@ -1,13 +1,13 @@
 import { ed25519 } from '@noble/curves/ed25519';
 import { sha256 } from '@noble/hashes/sha2';
 import { base58 } from '@scure/base';
-import { formatUnits, isAddress } from 'viem';
+import { formatUnits, isAddress, parseUnits, type Address } from 'viem';
 import { signedText, ZEC, type SignedQuote } from '../../app/src/lib/near.ts';
 import { shielded } from '../../app/src/zcash.ts';
 import type { Keys } from './keys.ts';
 
 const DAY = 864e5;
-/** What a swap out costs at NEAR, from the ones measured while this was built. */
+/** What a swap costs at NEAR, from the ones measured while this was built. */
 const SHARE = 0.0035;
 const FLAT = 0.1;
 
@@ -26,62 +26,128 @@ const formatted = (units: bigint, decimals: number) => {
   return text.includes('.') ? text : `${text}.0`;
 };
 
-/** Answers a request for test dollars into ZEC the way NEAR's 1Click service does, signature included. */
-export function answer(request: Partial<SignedQuote['quoteRequest']>, tokens: string[], zecPrice: number, keys: Keys, now = Date.now()): SignedQuote {
-  const { originAsset, refundTo, recipient, amount, slippageTolerance: slippage = 100, quoteWaitingTimeMs, referral } = request;
-  if (!originAsset || !tokens.includes(originAsset)) throw new Refused('originAsset is not a token this desk swaps');
-  if (request.destinationAsset !== ZEC) throw new Refused('destinationAsset has to be ZEC');
-  if (request.swapType !== 'EXACT_INPUT') throw new Refused('swapType has to be EXACT_INPUT');
-  if (!refundTo || !isAddress(refundTo)) throw new Refused('refundTo has to be a BNB Chain address');
-  if (!recipient?.startsWith('utest1') || !shielded(recipient)) throw new Refused('recipient has to be a shielded address on Zcash testnet');
+type Request = Partial<SignedQuote['quoteRequest']>;
+
+function amountOf({ amount, slippageTolerance: slippage = 100 }: Request) {
   if (!Number.isInteger(slippage) || slippage < 0 || slippage > 5_000) throw new Refused('slippageTolerance has to be between 0 and 5000');
   if (!amount || !/^[1-9]\d{0,30}$/.test(amount)) throw new Refused('amount has to be a whole number');
+  const units = BigInt(amount);
+  if (units < SMALLEST * DOLLAR) throw new Refused(`this desk starts at $${SMALLEST}`);
+  if (units > LARGEST * DOLLAR) throw new Refused(`test ZEC is scarce, so this desk stops at $${LARGEST} a swap`);
+  return { amount, slippage, units, dollars: Number(formatUnits(units, 18)) };
+}
 
-  const amountIn = BigInt(amount);
-  if (amountIn < SMALLEST * DOLLAR) throw new Refused(`this desk starts at $${SMALLEST}`);
-  if (amountIn > LARGEST * DOLLAR) throw new Refused(`test ZEC is scarce, so this desk stops at $${LARGEST} a swap`);
-  const dollars = Number(formatUnits(amountIn, 18));
-  const amountOut = BigInt(Math.floor(((dollars * (1 - SHARE) - FLAT) / zecPrice) * 1e8));
+interface Desk {
+  /** the test dollars it swaps, by NEAR's kind of name for them */
+  dollars: { id: string; name: 'USDT' | 'USDC' }[];
+  /** ZEC in dollars */
+  zecPrice: number;
+  /** where it takes ZEC */
+  zcashAddress: string;
+  keys: Keys;
+}
 
-  const timestamp = new Date(now).toISOString();
-  const later = new Date(now + 3 * DAY).toISOString();
+/** Answers a request the way NEAR's 1Click service does, signature included. */
+export function answer(request: Request, desk: Desk, now = Date.now()): SignedQuote {
+  const half = request.destinationAsset === ZEC ? intoZec(request, desk, now) : request.originAsset === ZEC ? intoDollars(request, desk, now) : null;
+  if (!half) throw new Refused('this desk swaps test dollars into ZEC, and ZEC into test dollars');
   const quote: SignedQuote = {
-    timestamp,
+    timestamp: new Date(now).toISOString(),
     signature: '',
     quoteRequest: {
       dry: false,
-      swapType: 'EXACT_INPUT',
-      slippageTolerance: slippage,
-      originAsset,
       depositType: 'ORIGIN_CHAIN',
-      destinationAsset: ZEC,
-      amount,
-      refundTo,
       refundType: 'ORIGIN_CHAIN',
-      recipient,
       recipientType: 'DESTINATION_CHAIN',
-      deadline: later,
-      ...(quoteWaitingTimeMs && { quoteWaitingTimeMs }),
-      ...(referral && { referral }),
+      deadline: later(now),
+      ...(request.quoteWaitingTimeMs && { quoteWaitingTimeMs: request.quoteWaitingTimeMs }),
+      ...(request.referral && { referral: request.referral }),
+      ...half.quoteRequest,
     },
+    quote: { timeEstimate: 90, refundFee: '0', deadline: later(now), timeWhenInactive: later(now), ...half.quote },
+  };
+  return { ...quote, signature: sign(quote, desk.keys.quotes) };
+}
+
+const later = (now: number) => new Date(now + 3 * DAY).toISOString();
+
+/** Test dollars that leave a known address. */
+function intoZec(request: Request, { dollars: known, zecPrice, keys }: Desk, now: number) {
+  const { originAsset, refundTo, recipient } = request;
+  if (!known.some((d) => d.id === originAsset)) throw new Refused('originAsset is not a token this desk swaps');
+  if (request.swapType !== 'EXACT_INPUT') throw new Refused('swapType has to be EXACT_INPUT');
+  if (!refundTo || !isAddress(refundTo)) throw new Refused('refundTo has to be a BNB Chain address');
+  if (!recipient || !onTestnet(recipient)) throw new Refused('recipient has to be a shielded address on Zcash testnet');
+  const { amount, slippage, units, dollars } = amountOf(request);
+  const out = BigInt(Math.floor(((dollars * (1 - SHARE) - FLAT) / zecPrice) * 1e8));
+  return {
+    quoteRequest: { swapType: 'EXACT_INPUT', slippageTolerance: slippage, originAsset: originAsset!, destinationAsset: ZEC, amount, refundTo, recipient },
     quote: {
       amountIn: amount,
-      amountInFormatted: formatted(amountIn, 18),
+      amountInFormatted: formatted(units, 18),
       amountInUsd: usd(dollars),
       minAmountIn: amount,
-      amountOut: String(amountOut),
-      amountOutFormatted: formatted(amountOut, 8),
-      amountOutUsd: usd((Number(amountOut) / 1e8) * zecPrice),
-      minAmountOut: String((amountOut * BigInt(10_000 - slippage)) / 10_000n),
-      timeEstimate: 90,
-      refundFee: '0',
+      amountOut: String(out),
+      amountOutFormatted: formatted(out, 8),
+      amountOutUsd: usd((Number(out) / 1e8) * zecPrice),
+      minAmountOut: String((out * BigInt(10_000 - slippage)) / 10_000n),
       withdrawFee: '15000',
-      deadline: later,
-      timeWhenInactive: later,
-      depositAddress: keys.deposit(`${timestamp} ${refundTo} ${amount}`).address,
+      depositAddress: keys.deposit(`${new Date(now).toISOString()} ${refundTo} ${amount}`).address as string,
     },
   };
-  return { ...quote, signature: sign(quote, keys.quotes) };
+}
+
+/** ZEC that comes back as an exact amount of test dollars. The memo goes along with the ZEC. */
+function intoDollars(request: Request, { dollars: known, zecPrice, zcashAddress, keys }: Desk, now: number) {
+  const { destinationAsset, refundTo, recipient } = request;
+  const token = known.find((d) => d.id === destinationAsset);
+  if (!token) throw new Refused('destinationAsset is not a token this desk swaps');
+  if (request.swapType !== 'EXACT_OUTPUT') throw new Refused('swapType has to be EXACT_OUTPUT');
+  if (!recipient || !isAddress(recipient)) throw new Refused('recipient has to be a BNB Chain address');
+  if (!refundTo || !onTestnet(refundTo)) throw new Refused('refundTo has to be a shielded address on Zcash testnet');
+  if (!zcashAddress) throw new Refused('The Zcash wallet of the test desk is still starting. Try again in a minute.');
+  const { amount, slippage, units, dollars } = amountOf(request);
+  const zatoshis = Math.ceil(((dollars + FLAT) / (1 - SHARE) / zecPrice) * 1e8);
+  return {
+    quoteRequest: { swapType: 'EXACT_OUTPUT', slippageTolerance: slippage, originAsset: ZEC, destinationAsset: token.id, amount, refundTo, recipient },
+    quote: {
+      amountIn: String(zatoshis),
+      amountInFormatted: formatted(BigInt(zatoshis), 8),
+      amountInUsd: usd((zatoshis / 1e8) * zecPrice),
+      minAmountIn: String(zatoshis),
+      amountOut: amount,
+      amountOutFormatted: formatted(units, 18),
+      amountOutUsd: usd(dollars),
+      minAmountOut: amount,
+      withdrawFee: '0',
+      depositAddress: zcashAddress,
+      depositMemo: writeMemo({ token: token.name, to: recipient, units, zatoshis }, now, keys),
+    },
+  };
+}
+
+const onTestnet = (address: string) => address.startsWith('utest1') && shielded(address) !== null;
+
+interface Payout {
+  token: 'USDT' | 'USDC';
+  to: Address;
+  units: bigint;
+  zatoshis: number;
+}
+
+/** Says in plain words what the ZEC is for, because the wallet shows it to whoever approves the payment. */
+function writeMemo({ token, to, units, zatoshis }: Payout, now: number, keys: Keys) {
+  const text = `Postern pays ${formatUnits(units, 18)} ${token} to ${to} on BNB testnet for ${formatUnits(BigInt(zatoshis), 8)} ZEC. Quote ${now}`;
+  return `${text} ${keys.seal(text).slice(2, 22)}`;
+}
+
+/** The payout in a memo, if the desk wrote it. */
+export function readMemo(memo: string, keys: Keys): (Payout & { dollars: string }) | null {
+  const text = memo.slice(0, -21);
+  const found = /^Postern pays ([\d.]+) (USDT|USDC) to (0x[0-9a-fA-F]{40}) on BNB testnet for ([\d.]+) ZEC\. Quote \d+$/.exec(text);
+  if (!found || memo !== `${text} ${keys.seal(text).slice(2, 22)}`) return null;
+  const [, dollars, token, to, zec] = found;
+  return { token: token as Payout['token'], to: to as Address, units: parseUnits(dollars, 18), zatoshis: Number(parseUnits(zec, 8)), dollars };
 }
 
 /** NEAR signs the hash written out in base58, not the hash itself. */

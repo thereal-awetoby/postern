@@ -2,13 +2,13 @@
 
 Postern lets a BNB Chain address that people already know keep receiving money without keeping it. The money is swapped into shielded ZEC in the owner's own Zcash wallet. From there it can come back to new BNB Chain wallets with no direct link on chain to the old one.
 
+It runs on the BNB and Zcash test networks.
+
 - `contracts`: the contract that empties the known address
 - `app`: the site
 - `desk`: stands in for NEAR's swap service on the test networks, and moves what lands at open doors
 
-The site shows sample money for now. "Look up an address" is live: it reads any address from BNB Chain and shows what strangers can see. The payout rules and the address checks are the real ones.
-
-## How a move works
+## How money goes in
 
 1. The owner opens a door with one shielded Zcash address, a limit on what a swap may cost, and a daily cap on tokens.
 2. NEAR Intents signs a quote: send 25 USDT to this deposit address, and that Zcash address receives the ZEC.
@@ -18,9 +18,16 @@ Whoever hands in the quote cannot change where the money goes. USDT and USDC tha
 
 Every event names the block of the owner's event before it. The site starts from the latest one and reads back from there, so a public node is enough and no server has to keep an index.
 
-## Where the money can go
+## How money comes back
 
-The door leads into one private balance: shielded ZEC in a wallet only the owner holds. From there each payout goes to whichever BNB wallet the owner picks, and the owner approves it. To use another Zcash wallet, the owner opens the door again with its address.
+The door leads into one private balance: shielded ZEC in a wallet only the owner holds. From there each payout goes to whichever BNB Chain wallet the owner picks.
+
+1. The site asks for a quote for an exact amount: 10 USDT for this wallet.
+2. It checks that the quote is the one it asked for, and asks the contract whether the signature is good.
+3. The owner sends the ZEC from their Zcash wallet, with the quote's memo.
+4. The 10 USDT arrive in the new wallet, with a little BNB for gas if it has none.
+
+To use another Zcash wallet, the owner opens the door again with its address.
 
 ## What the contract refuses
 
@@ -40,6 +47,7 @@ The door leads into one private balance: shielded ZEC in a wallet only the owner
 - Payouts are cut into round parts at uneven times. An odd remainder under $10 stays behind.
 - Parts for one wallet keep an hour away from parts for another.
 - The site says so when a payout is close to a payment that came in, and refuses to send anything back to the known address.
+- The nodes that are asked about the known address are not the ones that are asked about the new wallets.
 
 ## Limits
 
@@ -58,31 +66,28 @@ npm install
 npm run dev
 ```
 
+Without a desk the site is a tour with sample money. The payout rules, the address checks and "Look up an address" are the real ones.
+
 ## Run it on the test networks
 
 NEAR Intents has no test network, so two things stand in there:
 
-- `TestNetwork.sol` deploys the same contract with test USDT and USDC that anyone can make. Next to it is a second copy with the settings of BNB Chain. Hand that one a quote from NEAR's live service and it accepts NEAR's signature, then stops at the transfer, because the real dollars are not on this network.
-- `desk` answers with quotes in NEAR's format, signed with a key of its own. It also gives visitors test money and moves what lands at open doors.
+- `TestNetwork.sol` deploys the same contract with test USDT and USDC that anyone can make. Next to it is a second copy with the settings of BNB Chain. Hand that one a quote from NEAR's live service and it accepts NEAR's signature, then stops at the transfer, because the real dollars are not on this network. The site does this under "Try NEAR", and shows that the contract refuses the same quote with one digit changed.
+- `desk` answers with quotes in NEAR's format, signed with a key of its own. It pays out real test ZEC from a shielded wallet, and test dollars for ZEC that comes back. It also gives visitors test money and moves what lands at open doors.
 
-Make the desk's keys. This prints two public values and keeps the secret in `desk/.env`, which git leaves out:
+[Render](https://render.com/deploy?repo=https://github.com/thereal-awetoby/postern) runs both for free, from `render.yaml`. The desk sets itself up. Its front page says which address needs test BNB, how much and where to get it, then it deploys the contracts and the site finds them. With test ZEC in its Zcash wallet it pays out too. Render's free plan is small, so a shielded payment takes about two minutes there.
 
-```
-npm run keys -w desk
-```
-
-Deploy with [Foundry](https://getfoundry.sh), from any wallet with 0.01 test BNB. The command asks for its private key and does not store it. The last value is the key the desk signs quotes with:
+To run the desk yourself you need [Foundry](https://getfoundry.sh) for the contracts, and the command line wallet of the Zcash developers:
 
 ```
-cd contracts
-forge create src/testnet/TestNetwork.sol:TestNetwork --rpc-url https://bsc-testnet-rpc.publicnode.com --legacy --interactive --broadcast --constructor-args 0x...
-```
-
-Put the address it prints in `app/src/network.json`, send the desk's own address 0.02 test BNB, and start the desk:
-
-```
+cargo install --locked --no-default-features --git https://github.com/zcash/zcash-devtool --rev 952200c305d68a05402a2ae5b5c628ee76e63194
+cd contracts && forge build && cd ..
 npm run desk
 ```
+
+Then start the site with `VITE_DESK=http://localhost:8787 npm run dev`. `desk/Dockerfile` has all of it in one image.
+
+Everything the desk owns is made from one secret, `DESK_SECRET`. If there is none, the desk makes one and keeps it in `desk/.env`, which git leaves out. The desk has no database. What it paid in ZEC is in the memos of its Zcash wallet, and what it paid in dollars is on the test contract, so a desk that lost everything but its secret goes on without paying anyone twice.
 
 ## Run the tests
 

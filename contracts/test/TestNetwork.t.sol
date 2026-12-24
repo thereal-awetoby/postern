@@ -59,6 +59,28 @@ contract TestNetworkTest is Signing {
         require(bytes(live.assetId(address(network.usdt()))).length == 0);
     }
 
+    function test_aPayerPaysForAThingOnce() public {
+        TestDollar usdt = network.usdt();
+        for (uint160 i = 0; i < 2; ++i) {
+            vm.startPrank(address(uint160(ALICE) + i));
+            usdt.mint(address(uint160(ALICE) + i), 50 ether);
+            usdt.approve(address(network), type(uint256).max);
+            vm.stopPrank();
+        }
+        vm.roll(900);
+        // Someone who saw the mark first can only use it up for themselves.
+        vm.prank(address(uint160(ALICE) + 1));
+        network.pay(usdt, STRANGER, 1 ether, "a quote");
+        vm.startPrank(ALICE);
+        network.pay(usdt, STRANGER, 20 ether, "a quote");
+        vm.expectRevert(bytes("paid before"));
+        network.pay(usdt, STRANGER, 20 ether, "a quote");
+        network.pay(usdt, STRANGER, 20 ether, "another quote");
+        vm.stopPrank();
+        require(usdt.balanceOf(STRANGER) == 41 ether);
+        require(network.paidIn(ALICE, "a quote") == 900 && network.paidIn(STRANGER, "a quote") == 0);
+    }
+
     function lower(address a) private pure returns (string memory) {
         bytes memory out = bytes(vm.toString(a));
         for (uint256 i = 2; i < 42; ++i) {

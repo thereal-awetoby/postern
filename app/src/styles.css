@@ -183,6 +183,7 @@ h1 {
   box-shadow: 0 8px 18px -7px rgb(20 16 8 / 0.55);
 }
 .name {
+  margin-right: auto;
   font-size: 21px;
   font-weight: 500;
   letter-spacing: -0.03em;
@@ -478,6 +479,12 @@ h1 {
   width: 42px;
   height: 42px;
 }
+.row-end > .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+  opacity: 0.45;
+}
 .token > img:first-child {
   display: block;
   width: 100%;
@@ -506,6 +513,12 @@ h1 {
   height: 12px;
   stroke-width: 2.6;
 }
+.app-icon {
+  display: block;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
 .badge {
   display: grid;
   place-items: center;
@@ -530,6 +543,94 @@ h1 {
 .hint .small-button {
   display: flex;
   margin: 10px auto 0;
+}
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* What happened to money, step by step */
+
+.trip {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 2px 13px 14px 34px;
+  list-style: none;
+  font-size: 14.5px;
+  animation: arrive 0.35s var(--out);
+}
+.trip li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding-left: 33px;
+}
+.trip li::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f5a50f;
+}
+.trip li + li::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  bottom: calc(50% + 9px);
+  width: 2px;
+  height: 22px;
+  border-radius: 9px;
+  background: #ecd9ae;
+}
+.trip [data-waiting]::before {
+  background: #fff;
+  box-shadow: inset 0 0 0 2px #f5a50f;
+  animation: beat 1.6s ease-in-out infinite;
+}
+@keyframes beat {
+  50% {
+    opacity: 0.35;
+  }
+}
+.trip b {
+  flex: none;
+}
+.trip [data-no]::before {
+  background: #cfcac0;
+}
+.trip .small-button {
+  gap: 4px;
+  padding-right: 9px;
+}
+.trip .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+.night .trip {
+  margin-top: 10px;
+  padding: 11px 13px 11px 24px;
+  animation: none;
+}
+.night .trip li {
+  padding-left: 22px;
+}
+.night .trip li + li::after {
+  background: rgb(255 185 43 / 0.28);
+}
+.night .trip [data-waiting]::before {
+  background: #1c1a19;
 }
 .aside {
   padding: 0 16px 12px;
@@ -581,6 +682,67 @@ h1 {
 }
 .pale {
   background: #f1efea;
+}
+/* It fills up as the signatures come in. */
+.sign {
+  position: relative;
+  width: 100%;
+  margin-top: 12px;
+  overflow: hidden;
+}
+.sign:disabled:not([data-busy]) {
+  color: rgb(26 18 4 / 0.45);
+  background: linear-gradient(#f3e3bd, #eedcb0);
+  box-shadow: none;
+}
+.sign[data-busy] {
+  background: #f4e0af;
+  box-shadow: inset 0 0 0 1px rgb(160 100 0 / 0.14);
+}
+.sign[data-busy]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(#ffd273, #ffb727 55%, #f7a50f);
+  transform: translateX(calc((var(--done) - 1) * 100%));
+  transition: transform 0.8s var(--out);
+}
+.sign span {
+  position: relative;
+}
+
+/* One line about something that did not work. It hangs from the top, over both sides. */
+.toast {
+  position: fixed;
+  z-index: 7;
+  top: calc(var(--notch) + 10px);
+  left: 50%;
+  width: max-content;
+  max-width: min(420px, 100vw - 32px);
+  padding: 13px 20px;
+  border-radius: 26px;
+  font-size: 15.5px;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  color: #fff;
+  background: #1b1b1e;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 18px 40px -12px rgb(20 14 4 / 0.55);
+  transform: translateX(-50%);
+  animation: hang 5s var(--out) both;
+}
+@keyframes hang {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -130%);
+  }
+  8%,
+  94% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 .small-button {
   display: inline-flex;
@@ -967,7 +1129,7 @@ h1 {
 .stage[data-side='send'] .night-body {
   padding-top: calc(18px + var(--air) * 0.18);
 }
-.stage[data-side='route'] .night-body {
+.stage:is([data-side='route'], [data-side='connect']) .night-body {
   padding-top: 76px;
   padding-bottom: 24px;
 }
@@ -1401,6 +1563,11 @@ h1 {
   text-align: center;
   transition: opacity 0.3s, visibility 0.3s;
 }
+/* The words are in front of the glow around the door, or it would wash them out. */
+.stage:is([data-side='intro'], [data-side='connect']) .public {
+  z-index: 4;
+  pointer-events: none;
+}
 .welcome h1 {
   max-width: 9.5em;
   font-size: clamp(33px, 10vw, 42px);
@@ -1454,7 +1621,7 @@ h1 {
   .stage[data-side='route'] .night .hero {
     visibility: hidden;
   }
-  .stage[data-side='route'] .night .hero {
+  .stage:is([data-side='route'], [data-side='connect']) .night .hero {
     position: absolute;
     left: 0;
     right: 0;
@@ -1495,6 +1662,7 @@ h1 {
   }
   .tile,
   .token,
+  .app-icon,
   .badge {
     width: 38px;
     height: 38px;
@@ -1575,6 +1743,13 @@ h1 {
   }
 }
 
+/* No room for more than the title once the wallets are on the page. */
+@media (max-height: 780px) {
+  .stage[data-side='connect'] .welcome p {
+    display: none;
+  }
+}
+
 @media (max-width: 349px) {
   .stage {
     font-size: 15px;
@@ -1585,6 +1760,7 @@ h1 {
   }
   .tile,
   .token,
+  .app-icon,
   .badge {
     width: 34px;
     height: 34px;
@@ -1682,7 +1858,8 @@ h1 {
   .stage[data-side='own'] .public .hero:not([data-off]) {
     opacity: 1;
   }
-  .stage:is([data-side='home'], [data-side='send'], [data-side='route']) .pane.activity {
+  .stage:is([data-side='home'], [data-side='send'], [data-side='route']) .pane.activity,
+  .stage:is([data-side='home'], [data-side='send'], [data-side='route']) .pane.activity > * {
     visibility: visible;
     pointer-events: auto;
   }
@@ -1694,7 +1871,7 @@ h1 {
     padding-left: 6px;
   }
   .night-body,
-  .stage[data-side='route'] .night-body {
+  .stage:is([data-side='route'], [data-side='connect']) .night-body {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -1702,8 +1879,13 @@ h1 {
     width: var(--col);
     padding: 26px 0 24px;
   }
-  .stage:is([data-side='send'], [data-side='route']) .night-body {
+  .stage:is([data-side='send'], [data-side='route'], [data-side='connect']) .night-body {
     padding-top: 78px;
+  }
+  /* The wallets are in the middle, under the door. */
+  .stage[data-side='connect'] :is(.night-bar, .night-body) {
+    left: calc(50% - var(--col) / 2);
+    right: auto;
   }
   .night::after {
     display: none;
@@ -1775,6 +1957,7 @@ h1 {
     --row: 54px;
   }
   .token,
+  .app-icon,
   .badge {
     width: 38px;
     height: 38px;
@@ -1808,7 +1991,7 @@ h1 {
   .night-bar {
     top: 12px;
   }
-  .stage:is([data-side='send'], [data-side='route']) .night-body {
+  .stage:is([data-side='send'], [data-side='route'], [data-side='connect']) .night-body {
     padding-top: 60px;
   }
   .flanks {

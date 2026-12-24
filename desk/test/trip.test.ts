@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createPublicClient, createWalletClient, http, parseEther, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
+import { concat, createPublicClient, createWalletClient, encodeFunctionData, http, pad, parseEther, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
-import { askForQuote, forContract } from '../../app/src/lib/near.ts';
-import { bscTestnet, deployment, dollarAbi, historyOf, posternAbi, rulesOf, type Deployment } from '../../app/src/lib/testnet.ts';
+import { askForQuote, askForReturn, forContract } from '../../app/src/lib/near.ts';
+import { bscTestnet, dollarAbi, historyOf, posternAbi, rulesOf, type Deployment } from '../../app/src/lib/testnet.ts';
+import { DEPLOYING, deployContracts, findContracts, stock } from '../src/contract.ts';
 import { desk } from '../src/desk.ts';
+import { Events } from '../src/events.ts';
 import { keysFrom } from '../src/keys.ts';
 import { Mover } from '../src/mover.ts';
 import { sender as from } from '../src/send.ts';
+import { GAS, Settler, type Shielded } from '../src/settle.ts';
+import type { Note, Payment } from '../src/zcash.ts';
 
 // The whole way out on a private copy of the chain, with the real contracts.
 const contracts = fileURLToPath(new URL('../../contracts', import.meta.url));
@@ -26,14 +29,34 @@ const transport = http(`http://127.0.0.1:${port}`, { retryCount: 0 });
 const client = createPublicClient({ chain: bscTestnet, transport, pollingInterval: 50 }) as PublicClient;
 const wallet = (addressIndex: number) => createWalletClient({ account: mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex }), chain: bscTestnet, transport });
 const [deployer, owner, other] = [wallet(0), wallet(1), wallet(2)];
-const keys = keysFrom(`0x${'22'.repeat(32)}`);
+const keys = keysFrom('a secret that is only good for these tests');
 const sender = from(client, createWalletClient({ account: keys.bnb, chain: bscTestnet, transport }));
+
+/** Stands in for the Zcash side: payments are in a block as soon as they are made. */
+class Shield implements Shielded {
+  address = ZCASH;
+  paid: (Note & { to: string })[] = [];
+  got: Note[] = [];
+  async sync() {}
+  has = 1e8;
+  spendable = async () => this.has;
+  async send(payments: Payment[]) {
+    const txid = String(this.paid.length + 1).padStart(64, '0');
+    this.paid.push(...payments.map((p) => ({ ...p, txid, mined: true })));
+    return txid;
+  }
+  sent = () => this.paid;
+  received = () => this.got;
+}
+const zcash = new Shield();
 
 let anvil: ChildProcess;
 let at: Deployment;
 let service: string;
+let events: Events;
 let mover: Mover;
-let server: ReturnType<typeof desk>;
+let settler: Settler;
+let server: ReturnType<typeof desk>['server'];
 const said: string[] = [];
 
 const done = async (hash: Hex) => assert.equal((await client.waitForTransactionReceipt({ hash })).status, 'success');
@@ -41,6 +64,11 @@ const holds = (token: Address, who: Address) => client.readContract({ address: t
 const post = async (path: string, body: object) => {
   const response = await fetch(service + path, { method: 'POST', body: JSON.stringify(body) });
   return { status: response.status, ...((await response.json()) as { hash?: Hex; message?: string }) };
+};
+const statusOf = async (query: Record<string, string>) => (await fetch(`${service}/v0/status?${new URLSearchParams(query)}`)).json() as Promise<{ status: string; swapDetails: { destinationChainTxHashes: { hash: string }[] } }>;
+const round = async () => {
+  await events.read();
+  await mover.round();
 };
 const history = async (who: Address) => Array.fromAsync(historyOf(client, at.postern, who, (await rulesOf(client, at.postern, who)).last));
 
@@ -50,18 +78,26 @@ before(async () => {
   anvil = spawn('anvil', ['--silent', '--chain-id', '97', '--port', String(port)]);
   while (!(await client.getChainId().catch(() => 0))) await new Promise((r) => setTimeout(r, 50));
 
-  const { abi, bytecode } = JSON.parse(readFileSync(`${contracts}/out/TestNetwork.sol/TestNetwork.json`, 'utf8'));
-  const hash = await deployer.deployContract({ abi, bytecode: bytecode.object, args: [keys.quotesPublic] });
-  const receipt = await client.waitForTransactionReceipt({ hash });
-  assert.ok(receipt.gasUsed < 16_777_216n, 'the most gas one transaction can use');
-  at = await deployment(client, receipt.contractAddress!);
+  // The desk deploys with its first transaction, and finds the contracts again after a restart.
+  await done(await deployer.sendTransaction({ to: keys.bnb.address, value: parseEther('0.05') }));
+  assert.equal(await findContracts(client, keys, ''), null);
+  await deployContracts(client, createWalletClient({ account: keys.bnb, chain: bscTestnet, transport }), keys);
+  await assert.rejects(deployContracts(client, deployer, keys), /new secret/);
+  at = (await findContracts(client, keys, ''))!;
+  assert.deepEqual(await findContracts(client, keys, at.network), at);
+  assert.equal(await findContracts(client, keysFrom('another desk with a secret of its own'), at.network), null);
+  const { gasUsed } = await client.getTransactionReceipt({ hash: (await client.getBlock({ blockNumber: at.since })).transactions[0] });
+  assert.ok(gasUsed < DEPLOYING && DEPLOYING < 16_777_216n, 'one transaction can not use more');
 
-  await done(await deployer.sendTransaction({ to: keys.bnb.address, value: parseEther('0.02') }));
-  await sender.write({ address: at.dollars[0].address, abi: dollarAbi, functionName: 'mint', args: [sender.address, parseEther('1000')] });
-  server = desk({ client, sender, at, keys, zecPrice: async () => 700 });
+  await stock(client, sender, at);
+  events = new Events(client, at);
+  settler = new Settler({ client, sender, at, events, keys, zcash });
+  const front = desk({ client, sender, keys, page: async () => 'hello', price: async () => 700 });
+  front.start({ at, settler, zcashAddress: () => zcash.address });
+  ({ server } = front);
   await new Promise<void>((ready) => server.listen(0, ready));
   service = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  mover = new Mover({ client, sender, at, quotes: service, largest: 50n, say: (line) => said.push(line) });
+  mover = new Mover({ client, sender, at, events, quotes: service, largest: 50n, say: (line) => said.push(line) });
 });
 
 after(() => {
@@ -76,26 +112,60 @@ test('a payment to an open door ends up at the address the desk signed', { skip 
   await done(await owner.writeContract({ address: at.postern, abi: posternAbi, functionName: 'open', args: [ZCASH, zeroAddress, 300, parseEther('25')] }));
 
   assert.equal((await post('/pay', { to: me })).status, 200);
-  assert.equal(await holds(usdt.address, me), parseEther('10'));
-  assert.match((await post('/pay', { to: me })).message!, /every 15 seconds/);
+  assert.equal(await holds(usdt.address, me), parseEther('15'));
+  assert.match((await post('/pay', { to: me })).message!, /every 15 seconds/i);
 
-  await mover.round();
+  await round();
   assert.equal(await holds(usdt.address, me), 0n);
   const [moved, opened] = await history(me);
   assert.ok(moved.eventName === 'Moved' && opened.eventName === 'Opened');
   assert.equal(opened.args.zcashAddress, ZCASH);
-  assert.equal(await holds(usdt.address, moved.args.depositAddress), parseEther('10'));
-  const status = await (await fetch(`${service}/v0/status?depositAddress=${moved.args.depositAddress}`)).json();
-  assert.deepEqual(status, { depositAddress: moved.args.depositAddress, status: 'PROCESSING' });
+  assert.equal(await holds(usdt.address, moved.args.depositAddress), parseEther('15'));
+  assert.equal((await statusOf({ depositAddress: moved.args.depositAddress })).status, 'PROCESSING');
+
+  await events.read();
+  await settler.round();
+  await settler.round();
+  assert.deepEqual(zcash.paid.map(({ to, zatoshis }) => ({ to, zatoshis })), [{ to: ZCASH, zatoshis: 2121071 }]); // once
+  const { status, swapDetails } = await statusOf({ depositAddress: moved.args.depositAddress });
+  assert.equal(status, 'SUCCESS');
+  assert.equal(swapDetails.destinationChainTxHashes[0].hash, zcash.paid[0].txid);
+});
+
+test('ZEC with the memo of a quote comes back as test dollars, once', { skip }, async () => {
+  const [, usdc] = at.dollars;
+  const to = '0x1F77bc4e09A8d25376f1c0e94d6b3a8157C9e210';
+  const { quote } = await askForReturn(service, { to: usdc.id, amount: parseEther('20'), owner: to, zcashAddress: ZCASH });
+  const memo = quote.depositMemo!;
+  assert.equal(quote.depositAddress, ZCASH);
+  assert.equal((await statusOf({ depositAddress: ZCASH, depositMemo: memo })).status, 'PENDING_DEPOSIT');
+
+  const note = { txid: 'a'.repeat(64), zatoshis: Number(quote.amountIn), memo, mined: true };
+  zcash.got = [{ ...note, zatoshis: note.zatoshis - 1 }, { ...note, memo: 'thanks' }, { ...note, memo: memo.replace('pays 20', 'pays 50') }];
+  await settler.round();
+  assert.equal(await holds(usdc.address, to), 0n);
+
+  zcash.got = [note, { ...note, txid: 'b'.repeat(64) }];
+  await settler.round();
+  // The same desk after it lost everything but its secret.
+  const again = new Settler({ client, sender, at, events, keys, zcash });
+  await again.round();
+  assert.deepEqual(await again.payout(memo), await settler.payout(memo));
+  assert.equal(await holds(usdc.address, to), parseEther('20'));
+  assert.equal(await client.getBalance({ address: to }), GAS);
+  assert.equal(zcash.paid.length, 1);
+  const { status, swapDetails } = await statusOf({ depositAddress: ZCASH, depositMemo: memo });
+  assert.equal(status, 'SUCCESS');
+  assert.equal(swapDetails.destinationChainTxHashes[0].hash, (await again.payout(memo))!.hash);
 });
 
 test('what is over the daily limit stays until tomorrow', { skip }, async () => {
   const [usdt] = at.dollars;
   const me = owner.account.address;
   await done(await other.writeContract({ address: usdt.address, abi: dollarAbi, functionName: 'mint', args: [me, parseEther('40')] }));
-  await mover.round();
-  await mover.round();
-  assert.equal(await holds(usdt.address, me), parseEther('25')); // 15 were left of 25
+  await round();
+  await round();
+  assert.equal(await holds(usdt.address, me), parseEther('30')); // 10 were left of 25
   assert.equal((await rulesOf(client, at.postern, me)).used, parseEther('25'));
   assert.equal((await history(me)).length, 3);
 });
@@ -106,7 +176,7 @@ test('a door for one keeper, and a closed one, are left alone', { skip }, async 
   await done(await other.writeContract({ address: usdc.address, abi: dollarAbi, functionName: 'mint', args: [me, parseEther('40')] }));
   await done(await other.writeContract({ address: usdc.address, abi: dollarAbi, functionName: 'approve', args: [at.postern, parseEther('40')] }));
   await done(await other.writeContract({ address: at.postern, abi: posternAbi, functionName: 'open', args: [ZCASH, me, 300, parseEther('100')] }));
-  await mover.round();
+  await round();
   assert.equal(await holds(usdc.address, me), parseEther('40'));
 
   // By hand, the owner sends the same move.
@@ -116,7 +186,7 @@ test('a door for one keeper, and a closed one, are left alone', { skip }, async 
 
   await done(await other.writeContract({ address: at.postern, abi: posternAbi, functionName: 'open', args: [ZCASH, zeroAddress, 300, parseEther('100')] }));
   await done(await other.writeContract({ address: at.postern, abi: posternAbi, functionName: 'close' }));
-  await mover.round();
+  await round();
   assert.equal(await holds(usdc.address, me), parseEther('20'));
   assert.deepEqual((await history(me)).map((e) => e.eventName), ['Closed', 'Opened', 'Moved', 'Opened']);
 });
@@ -126,17 +196,85 @@ test('a swap that would cost more than the owner allows is not made, and is trie
   const me = other.account.address;
   await done(await other.writeContract({ address: at.postern, abi: posternAbi, functionName: 'open', args: [ZCASH, zeroAddress, 100, parseEther('100')] }));
   said.length = 0;
-  await mover.round();
-  await mover.round();
+  await round();
+  await round();
   assert.equal(said.length, 1);
   assert.match(said[0], /stays for now/);
   assert.equal(await holds(usdc.address, me), parseEther('20'));
 });
 
+test('a move the desk can not read does not hold up the others', { skip }, async () => {
+  const [, usdc] = at.dollars;
+  const me = other.account.address;
+  const move = async (amount: string) => {
+    const quote = await askForQuote(service, { from: usdc.id, amount: parseEther(amount), owner: me, zcashAddress: ZCASH, maxCostBps: 300 });
+    return encodeFunctionData({ abi: posternAbi, functionName: 'move', args: [forContract(quote, usdc.address)] });
+  };
+  // A contract that drops the first word and passes on the rest.
+  const relay = '0x00000000000000000000000000000000000be1a7';
+  await client.request({ method: 'anvil_setCode' as never, params: [relay, concat(['0x6020360360205f375f5f602036035f3473', at.postern, '0x5af100'])] as never });
+  await done(await other.writeContract({ address: at.postern, abi: posternAbi, functionName: 'open', args: [ZCASH, zeroAddress, 300, parseEther('100')] }));
+  await done(await other.sendTransaction({ to: relay, data: concat([pad('0x'), await move('8')]), gas: 2_000_000n }));
+  await done(await other.sendTransaction({ to: at.postern, data: await move('12') }));
+  assert.equal(await holds(usdc.address, me), 0n);
+
+  const before = zcash.paid.length;
+  await events.read();
+  await settler.round();
+  const { quote } = await askForQuote(service, { from: usdc.id, amount: parseEther('12'), owner: me, zcashAddress: ZCASH, maxCostBps: 300 });
+  assert.equal(zcash.paid.at(-1)!.zatoshis, Number(quote.amountOut));
+  assert.ok(zcash.paid.length > before);
+});
+
+test('everyone who is waiting is paid in one Zcash transaction, and one that fails does not stop the rest', { skip }, async () => {
+  const [, usdc] = at.dollars;
+  const me = other.account.address;
+  await done(await other.writeContract({ address: usdc.address, abi: dollarAbi, functionName: 'mint', args: [me, parseEther('60')] }));
+  await done(await other.writeContract({ address: usdc.address, abi: dollarAbi, functionName: 'approve', args: [at.postern, parseEther('60')] }));
+  const moved = async (amount: string) => {
+    const quote = await askForQuote(service, { from: usdc.id, amount: parseEther(amount), owner: me, zcashAddress: ZCASH, maxCostBps: 300 });
+    await done(await other.writeContract({ address: at.postern, abi: posternAbi, functionName: 'move', args: [forContract(quote, usdc.address)] }));
+    return Number(quote.quote.amountOut);
+  };
+  const [a, b, c] = [await moved('10'), await moved('11'), await moved('12')];
+  await events.read();
+  const { send } = zcash;
+  const paid = () => zcash.paid.slice(-3).map((p) => p.zatoshis);
+
+  // Enough for two of the three, then for none.
+  zcash.has = a + b + 100_000;
+  await settler.round();
+  assert.deepEqual(paid().slice(1), [a, b]);
+  assert.equal(zcash.paid.at(-1)!.txid, zcash.paid.at(-2)!.txid);
+  zcash.has = c;
+  await settler.round();
+  assert.equal(paid().at(-1), b);
+
+  // The tool refuses the third one on its own, and then only that one.
+  zcash.has = 1e8;
+  const d = await moved('13');
+  await events.read();
+  zcash.send = async (payments) => {
+    if (payments.some((p) => p.zatoshis === c)) throw new Error('no');
+    return send.call(zcash, payments);
+  };
+  await settler.round();
+  assert.equal(paid().at(-1), b);
+  await settler.round();
+  assert.equal(paid().at(-1), d);
+  delete (zcash as Partial<Shield>).send;
+  await settler.round();
+  assert.deepEqual(paid(), [b, d, c]);
+});
+
+test('a site can ask where the contracts are', { skip }, async () => {
+  assert.deepEqual(await (await fetch(`${service}/network`)).json(), { testNetwork: at.network });
+});
+
 test('a new wallet gets gas once', { skip }, async () => {
   const to = '0x9C04E17Ba62d5F3308CD91e47aB0f86C25D341Fa';
   assert.ok((await post('/gas', { to })).hash);
-  assert.equal(await client.getBalance({ address: to }), parseEther('0.001'));
+  assert.equal(await client.getBalance({ address: to }), GAS);
   assert.equal((await post('/gas', { to })).status, 400);
   assert.deepEqual(await post('/gas', { to: owner.account.address }), { status: 200 });
 });

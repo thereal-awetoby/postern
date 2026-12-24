@@ -4,13 +4,16 @@ export const bscTestnet = defineChain({
   id: 97,
   name: 'BNB Smart Chain Testnet',
   nativeCurrency: { name: 'BNB', symbol: 'tBNB', decimals: 18 },
-  rpcUrls: { default: { http: ['https://bsc-testnet-rpc.publicnode.com', 'https://bsc-testnet.drpc.org', 'https://data-seed-prebsc-1-s1.bnbchain.org:8545'] } },
+  rpcUrls: { default: { http: ['https://bsc-testnet-rpc.publicnode.com', 'https://bsc-testnet.drpc.org'] } },
   blockExplorers: { default: { name: 'BscScan', url: 'https://testnet.bscscan.com' } },
   contracts: { multicall3: { address: '0xca11bde05977b3631167028862be2a173976ca11' } },
 });
 
+/** Nodes of someone else. Only these are asked about the owner's other wallets, so no node sees both. */
+export const OTHER_NODES = ['https://data-seed-prebsc-1-s1.bnbchain.org:8545', 'https://data-seed-prebsc-2-s1.bnbchain.org:8545'];
+
 export const connect = (urls: readonly string[] = bscTestnet.rpcUrls.default.http) =>
-  createPublicClient({ chain: bscTestnet, batch: { multicall: true }, transport: fallback(urls.map((url) => http(url))) }) as PublicClient;
+  createPublicClient({ chain: bscTestnet, batch: { multicall: { batchSize: 16_384 } }, transport: fallback(urls.map((url) => http(url))) }) as PublicClient;
 
 export const posternAbi = parseAbi([
   'struct Quote { address owner; address token; address depositAddress; uint256 amountIn; uint256 minAmountIn; uint256 amountOut; uint256 minAmountOut; uint256 refundFee; uint256 withdrawFee; uint256 slippage; uint256 timeEstimate; uint256 waitMs; string swapType; string referral; string recipient; string amountInFormatted; string amountInUsd; string amountOutFormatted; string amountOutUsd; string deadline; string timeWhenInactive; string timestamp; bytes32 r; bytes32 s; }',
@@ -52,15 +55,19 @@ export const dollarAbi = parseAbi([
   'event Transfer(address indexed from, address indexed to, uint256 value)',
 ]);
 
-const networkAbi = parseAbi([
+export const networkAbi = parseAbi([
   'function postern() view returns (address)',
   'function live() view returns (address)',
   'function usdt() view returns (address)',
   'function usdc() view returns (address)',
   'function since() view returns (uint256)',
+  'function paidIn(address payer, bytes32 what) view returns (uint256)',
+  'function pay(address dollar, address to, uint256 value, bytes32 what)',
 ]);
 
 export interface Deployment {
+  /** the one that deployed the others */
+  network: Address;
   /** takes quotes from our test desk */
   postern: Address;
   /** has the settings of BNB Chain, for checking quotes from NEAR's live service */
@@ -74,6 +81,7 @@ export async function deployment(client: PublicClient, address: Address): Promis
   const { read } = getContract({ client, address, abi: networkAbi });
   const [postern, live, usdt, usdc, since] = await Promise.all([read.postern(), read.live(), read.usdt(), read.usdc(), read.since()]);
   return {
+    network: address,
     postern,
     live,
     dollars: [

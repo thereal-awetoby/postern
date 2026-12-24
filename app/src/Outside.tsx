@@ -1,43 +1,47 @@
 import { useMemo, useState } from 'react';
 import { encode } from 'uqr';
-import { faultOfZcash } from './check';
-import { Badge, Pick, Row, Switch } from './Controls';
+import { overLimit, tooSmall, type Book, type Payment } from './book';
+import { Badge, Proof, Row } from './Controls';
 import { Icon } from './Icon';
 import { dollars, short, when } from './money';
-import { Paste } from './Paste';
-import { overLimit, type Book, type Payment } from './sample';
 import { Token } from './Token';
-import { shielded } from './zcash.ts';
 
-type State = 'gone' | 'passing' | 'shown' | 'over' | 'ready';
+type State = 'gone' | 'passing' | 'shown' | 'over' | 'small' | 'ready';
 
-export const stateOf = (book: Book, p: Payment, passing: number | null): State =>
-  p.id === passing ? 'passing' : p.gone ? 'gone' : !book.door.open ? 'shown' : overLimit(book, p) ? 'over' : book.door.auto ? 'shown' : 'ready';
+function stateOf(book: Book, p: Payment, passing: string | null): State {
+  if (p.id === passing) return 'passing';
+  if (p.gone) return 'gone';
+  if (!book.door.open) return 'shown';
+  if (overLimit(book, p)) return 'over';
+  if (tooSmall(book, p)) return 'small';
+  return book.door.auto ? 'shown' : 'ready';
+}
 
 const words: Record<State, string> = {
   gone: 'Went through',
   passing: 'Going through',
   shown: 'On show',
   over: 'Over the limit, waits a day',
+  small: 'Too small to swap, waits for more',
   ready: 'Waiting for you',
 };
 
 interface Watch {
   book: Book;
-  passing: number | null;
-  onPass: (id: number) => void;
+  passing: string | null;
+  onPass: (id: string) => void;
 }
 
 /** What is happening to the oldest payment that is still out here, or a way to make one. */
-export function Status({ book, passing, onPass, onPay }: Watch & { onPay: () => void }) {
+export function Status({ book, passing, payment, paying, onPass, onPay }: Watch & { payment: number; paying?: boolean; onPay: () => void }) {
   const p = book.payments.findLast((x) => !x.gone);
   if (!p) {
     return (
-      <button className="pill" key="pay" onClick={onPay}>
+      <button className="pill" key="pay" disabled={paying} onClick={onPay}>
         <i>
           <Icon name="plus" />
         </i>
-        Pay it $120
+        {paying ? `$${payment} is on its way` : `Pay it $${payment}`}
       </button>
     );
   }
@@ -59,31 +63,51 @@ export function Status({ book, passing, onPass, onPay }: Watch & { onPay: () => 
 
 /** Every payment the address has had. Anyone can read this list. */
 export function Activity({ book, passing, stranger, onPass }: Watch & { stranger: boolean }) {
+  const [shown, setShown] = useState<string | null>(null);
+  if (!book.payments.length) {
+    return (
+      <div className="card list">
+        <Row picture={<Badge name="receive" />} title="No payments yet" note="They show up here as they come in" />
+      </div>
+    );
+  }
   return (
     <ul className="card list" aria-label="Payments">
       {book.payments.map((p) => {
         const state = stateOf(book, p, passing);
+        const row = (
+          <Row
+            picture={<Token name={p.token} mark={p.gone ? 'check' : 'receive'} />}
+            title={p.from ? `From ${short(p.from)}` : 'Was here before'}
+            note={stranger && p.gone ? 'Into shielded ZEC' : words[state]}
+            end={
+              state === 'ready' && !stranger ? (
+                <button className="small-button gold" onClick={() => onPass(p.id)}>
+                  Let it through
+                </button>
+              ) : (
+                <>
+                  <b>
+                    {dollars(p.usd)} {p.token}
+                  </b>
+                  {p.at > 0 && <small>{when(p.at)}</small>}
+                </>
+              )
+            }
+          />
+        );
         return (
           <li key={p.id}>
-            <Row
-              picture={<Token name={p.token} mark={p.gone ? 'check' : 'receive'} />}
-              title={`From ${short(p.from)}`}
-              note={stranger && p.gone ? 'Into shielded ZEC' : words[state]}
-              end={
-                state === 'ready' && !stranger ? (
-                  <button className="small-button gold" onClick={() => onPass(p.id)}>
-                    Let it through
-                  </button>
-                ) : (
-                  <>
-                    <b>
-                      {dollars(p.usd)} {p.token}
-                    </b>
-                    <small>{when(p.at)}</small>
-                  </>
-                )
-              }
-            />
+            {p.trip ? (
+              <>
+                <button className="press" aria-expanded={shown === p.id} onClick={() => setShown(shown === p.id ? null : p.id)}>
+                  {row}
+                </button>
+                {shown === p.id && <Trip trip={p.trip} />}
+              </>
+            ) : (
+              row
+            )}
           </li>
         );
       })}
@@ -91,106 +115,21 @@ export function Activity({ book, passing, stranger, onPass }: Watch & { stranger
   );
 }
 
-const STEP = 500;
-
-export function DoorRules({ book, onDoor }: { book: Book; onDoor: (change: Partial<Book['door']>) => void }) {
-  const { door } = book;
-  const [moving, setMoving] = useState(false);
-  const [trimmed, setTrimmed] = useState(false);
-  return (
-    <>
-      <ul className="card list">
-        <li>
-          <Row
-            picture={<Badge name="door" />}
-            title="Door"
-            note={door.open ? 'Open, money goes through' : 'Shut, money stays on show'}
-            end={<Switch label="Door open" on={door.open} onChange={(open) => onDoor({ open })} />}
-          />
-        </li>
-        <li>
-          <Row
-            picture={<Badge name="gauge" />}
-            title="Daily limit"
-            note={`$${door.used.toLocaleString('en-US')} used today`}
-            end={
-              <span className="stepper">
-                <button aria-label={`Lower the limit by $${STEP}`} disabled={door.perDay <= STEP} onClick={() => onDoor({ perDay: door.perDay - STEP })}>
-                  <Icon name="minus" />
-                </button>
-                <output>${door.perDay.toLocaleString('en-US')}</output>
-                <button aria-label={`Raise the limit by $${STEP}`} onClick={() => onDoor({ perDay: door.perDay + STEP })}>
-                  <Icon name="plus" />
-                </button>
-              </span>
-            }
-          />
-        </li>
-        <li>
-          <Row
-            picture={<Badge name="coins" />}
-            title="Swap cost"
-            note="At most"
-            end={
-              <Pick
-                label="Most a swap may cost"
-                value={door.cost}
-                options={[1, 2, 3].map((n) => ({ value: n, name: `${n}%` }))}
-                onChange={(cost) => onDoor({ cost })}
-              />
-            }
-          />
-        </li>
-        <li>
-          <Row
-            picture={<Badge name="right" />}
-            title="Moves"
-            end={
-              <Pick
-                label="When money goes through"
-                value={door.auto}
-                options={[
-                  { value: true, name: 'By itself' },
-                  { value: false, name: 'By hand' },
-                ]}
-                onChange={(auto) => onDoor({ auto })}
-              />
-            }
-          />
-        </li>
-        <li>
-          <Row
-            picture={<Token name="ZEC" mark="shield" />}
-            title="Becomes ZEC in"
-            note={short(door.to)}
-            end={
-              <button className="small-button" onClick={() => setMoving(!moving)}>
-                {moving ? 'Cancel' : 'Change'}
-              </button>
-            }
-          >
-            {moving && (
-              <Paste
-                label="Another Zcash address"
-                hint="A Zcash address you use nowhere else"
-                fault={faultOfZcash}
-                whole={(text) => shielded(text) !== null}
-                onDone={(text) => {
-                  const to = shielded(text)!;
-                  onDoor({ to: to.address });
-                  setTrimmed(to.trimmed);
-                  setMoving(false);
-                }}
-              />
-            )}
-            {trimmed && !moving && <p className="aside">Other addresses were bundled in with that one. They are left out, so nobody can look them up.</p>}
-          </Row>
-        </li>
-      </ul>
-      <p className="hint">Anyone can read these limits. Only you can change them.</p>
-    </>
-  );
-}
+/** Both halves of a trip, each with the page where anyone can check it. */
+const Trip = ({ trip }: { trip: NonNullable<Payment['trip']> }) => (
+  <ol className="trip">
+    <li>
+      <span>Left on BNB testnet</span>
+      <Proof on="bnb" tx={trip.bnb} />
+    </li>
+    <li data-waiting={!trip.done || undefined}>
+      <span>
+        {trip.done ? 'Arrived as' : 'On its way as'} {trip.zec.toFixed(4)} ZEC
+      </span>
+      {trip.zcash && <Proof on="zcash" tx={trip.zcash} />}
+    </li>
+  </ol>
+);
 
 /** A QR code with round dots, and the door in the middle of it. */
 function Code({ text }: { text: string }) {

@@ -8,8 +8,17 @@ import { Token } from './Token';
 
 export type Look = { at: 'start' } | { at: 'reading' | 'failed'; address: string } | { at: 'read'; found: Exposed };
 
+interface Props {
+  look: Look;
+  onLook: (look: Look) => void;
+  /** the wallet in use, if one is */
+  account?: { name: string; icon?: string; address: string; live: boolean };
+  /** Lets go of the wallet, or goes on from the tour to a real one. */
+  onAccount: () => void;
+}
+
 /** Reads a real address from BNB Chain and shows what it gives away. */
-export function Own({ look, onLook }: { look: Look; onLook: (look: Look) => void }) {
+export function Own({ look, onLook, account, onAccount }: Props) {
   const read = async (address: string) => {
     if (!isAddress(address)) return;
     onLook({ at: 'reading', address });
@@ -23,6 +32,20 @@ export function Own({ look, onLook }: { look: Look; onLook: (look: Look) => void
 
   return (
     <>
+      {account && (
+        <div className="card list">
+          <Row
+            picture={account.icon ? <img className="app-icon" src={account.icon} alt="" /> : <Badge name="wallet" />}
+            title={account.name}
+            note={account.live ? short(account.address) : 'Made-up money'}
+            end={
+              <button className={account.live ? 'small-button' : 'small-button gold'} onClick={onAccount}>
+                {account.live ? 'Disconnect' : 'Connect yours'}
+              </button>
+            }
+          />
+        </div>
+      )}
       <div className="card">
         <Paste
           label="A BNB address"

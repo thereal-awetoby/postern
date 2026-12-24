@@ -6,10 +6,10 @@ import { Light } from './light';
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const wait = (ms: number) => new Promise((done) => setTimeout(done, still() ? Math.min(ms, 60) : ms));
 
-/** intro comes first. The next four are worked on in public, the last two in private. */
-export type Side = 'intro' | 'home' | 'activity' | 'paid' | 'door' | 'own' | 'send' | 'route';
+/** intro comes first. Four are worked on in public, and the last three in private. */
+export type Side = 'intro' | 'home' | 'activity' | 'paid' | 'door' | 'own' | 'send' | 'route' | 'connect';
 export const inPublic = (side: Side) => side === 'activity' || side === 'paid' || side === 'door' || side === 'own';
-export const inPrivate = (side: Side) => side === 'send' || side === 'route';
+export const inPrivate = (side: Side) => side === 'send' || side === 'route' || side === 'connect';
 
 interface Pose {
   /** where the wall stands, from the top of the page */
@@ -52,16 +52,18 @@ export function rest(w: number, full: number, top: number, side: Side, stranger:
   const down = wide ? Math.max(home, Math.min(full - 130, 570)) : full - (short ? 112 : 140);
 
   let pose = { wall: home, size, at: wide ? (w - column(w) - 24) / 2 : w / 2 };
-  if (side === 'intro') {
+  if (side === 'intro' || (side === 'connect' && wide)) {
+    const list = side === 'connect';
     pose = {
-      wall: top + h * (wide ? 0.7 : 0.68),
-      size: wide ? between(h * 0.2, 100, 200) : between(Math.min(w * 0.38, h * 0.165), 70, 150),
+      wall: list ? Math.min(top + h * 0.6, full - 330) : top + h * (wide ? 0.7 : 0.68),
+      size: wide ? between(h * (list ? 0.15 : 0.2), list ? 64 : 100, 200) : between(Math.min(w * 0.38, h * 0.165), 70, 150),
       at: w / 2,
     };
   } else if (stranger) pose.wall = wide ? home : top + Math.min(h * 0.71, h - 240);
   else if (inPublic(side)) pose.wall = down;
   else if (side === 'send') pose.wall = up;
   else if (side === 'route') pose.wall = lift(full - (wide && !short ? 400 : 384));
+  else if (side === 'connect') pose.wall = lift(full - 340);
   return { ...pose, home, up, down };
 }
 

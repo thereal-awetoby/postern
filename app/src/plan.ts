@@ -1,6 +1,12 @@
 export interface Part {
+  /** what arrives, to the cent */
   usd: number;
   at: number;
+  id?: string;
+  /** Set once the ZEC for it has left: the Zcash transaction, and the memo that says what it is for. */
+  left?: { txid: string; memo: string };
+  /** the transaction on BNB Chain that paid it out */
+  came?: string;
 }
 
 /** A small seeded generator, so a plan stays the same until the amount or the time changes. */
@@ -54,5 +60,16 @@ export function plan(usd: number, hours: number, others: number[] = [], now = Da
   });
 }
 
-/** What NEAR takes for a swap out, from the swaps measured while this was built. */
-export const cost = (parts: Part[]) => parts.reduce((sum, p) => sum + p.usd * 0.0035 + 0.1, 0);
+/** What NEAR takes of a swap, from the ones measured while this was built. */
+export const SHARE = 0.0035;
+export const FLAT = 0.1;
+
+/** What it costs for these parts to arrive whole. It comes on top of them. */
+export const cost = (parts: Part[]) => parts.reduce((sum, p) => sum + (p.usd + FLAT) / (1 - SHARE) - p.usd, 0);
+
+/** The most that can be sent out of `balance` over this many hours, as a round amount. */
+export function most(balance: number, hours: number) {
+  let usd = Math.max(0, Math.floor(balance / 10) * 10);
+  while (usd > 0 && usd + cost(plan(usd, hours)) > balance) usd -= 10;
+  return usd;
+}

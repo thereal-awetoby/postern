@@ -24,6 +24,16 @@ export const Badge = ({ name }: { name: IconName }) => (
   </span>
 );
 
+const explorers = { bnb: 'https://testnet.bscscan.com/tx/', zcash: 'https://testnet.zecblock.com/tx/' };
+
+/** Opens a transaction where anyone can check it. */
+export const Proof = ({ on, tx }: { on: keyof typeof explorers; tx: string }) => (
+  <a className="small-button" href={explorers[on] + tx} target="_blank" rel="noreferrer">
+    {on === 'bnb' ? 'BNB' : 'Zcash'}
+    <Icon name="send" />
+  </a>
+);
+
 interface PickProps<T> {
   label: string;
   value: T;

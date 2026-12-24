@@ -78,6 +78,9 @@ contract TestNetwork {
     TestDollar public immutable usdc;
     /// where to start reading events
     uint256 public immutable since;
+    /// The block a payer paid in, by what it paid for. The test desk keeps no list of its own, so
+    /// this is how it knows after a restart, and why it can not pay anyone twice.
+    mapping(address payer => mapping(bytes32 what => uint256)) public paidIn;
 
     constructor(bytes32 deskKey) {
         since = block.number;
@@ -99,5 +102,12 @@ contract TestNetwork {
         (0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d, "nep141:bnb-0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d.omdep.near");
         (tokens[2], ids[2]) = (address(0), "nep141:bnb.omdep.near");
         live = new Postern(new NearSignature(NEAR_KEY), list, tokens, ids);
+    }
+
+    /// Pays from the caller's own dollars, once for each thing there is to pay for.
+    function pay(TestDollar dollar, address to, uint256 value, bytes32 what) external {
+        require(paidIn[msg.sender][what] == 0, "paid before");
+        paidIn[msg.sender][what] = block.number;
+        dollar.transferFrom(msg.sender, to, value);
     }
 }

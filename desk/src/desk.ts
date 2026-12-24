@@ -1,23 +1,34 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import { getAddress, isAddress, parseEther, type Address, type PublicClient } from 'viem';
+import { ZEC } from '../../app/src/lib/near.ts';
 import { dollarAbi, posternAbi, type Deployment } from '../../app/src/lib/testnet.ts';
 import type { Keys } from './keys.ts';
-import { answer, Refused } from './quotes.ts';
+import { zecPrice } from './price.ts';
+import { answer, readMemo, Refused } from './quotes.ts';
 import type { Sender } from './send.ts';
+import { GAS, RESERVE, type Settler } from './settle.ts';
 
 interface Setup {
   client: PublicClient;
   sender: Sender;
-  at: Deployment;
   keys: Keys;
+  /** what the front page says */
+  page: () => Promise<string>;
   /** ZEC in dollars */
-  zecPrice: () => Promise<number>;
+  price?: () => Promise<number>;
 }
 
-const PAYMENT = parseEther('10');
-/** Enough BNB for a few hundred transactions on testnet, and what the desk keeps for its own. */
-const GAS = parseEther('0.001');
-const RESERVE = parseEther('0.005');
+/** What the desk can only do once its contracts are there. */
+interface Ready {
+  at: Deployment;
+  settler: Settler;
+  /** where the desk takes ZEC, once its wallet is ready */
+  zcashAddress: () => string;
+}
+
+type Routes = Record<string, (body: Record<string, unknown>, query: URLSearchParams) => Promise<unknown>>;
+
+const PAYMENT = parseEther('15');
 const EVERY = 15_000;
 
 async function read(request: IncomingMessage) {
@@ -33,63 +44,94 @@ async function read(request: IncomingMessage) {
   }
 }
 
-/** The test desk plays the part NEAR's 1Click service has on the live network, at the same paths. */
-export function desk({ client, sender, at, keys, zecPrice }: Setup) {
-  const balance = (address: Address) => client.getBalance({ address });
+/** Test money is free, but each address has to wait a little before it gets more. */
+function visitors() {
+  const last = new Map<Address, number>();
+  return ({ to }: Record<string, unknown>) => {
+    if (typeof to !== 'string' || !isAddress(to)) throw new Refused('to has to be a BNB Chain address');
+    const address = getAddress(to);
+    if (Date.now() - (last.get(address) ?? 0) < EVERY) throw new Refused('One at a time, every 15 seconds.');
+    last.set(address, Date.now());
+    return address;
+  };
+}
 
-  /** Test money is free, but each address has to wait a little before it gets more. */
-  const waits = () => {
-    const last = new Map<Address, number>();
-    return ({ to }: Record<string, unknown>) => {
-      if (typeof to !== 'string' || !isAddress(to)) throw new Refused('to has to be a BNB Chain address');
-      const address = getAddress(to);
-      if (Date.now() - (last.get(address) ?? 0) < EVERY) throw new Refused('one at a time, every 15 seconds');
-      last.set(address, Date.now());
-      return address;
+const progress = (status: 'PENDING_DEPOSIT' | 'PROCESSING' | 'SUCCESS', hash?: string) => ({
+  status,
+  updatedAt: new Date().toISOString(),
+  swapDetails: { destinationChainTxHashes: hash ? [{ hash }] : [] },
+});
+
+/** The test desk plays the part NEAR's 1Click service has on the live network, at the same paths. */
+export function desk({ client, sender, keys, page, price = zecPrice }: Setup) {
+  let routes: Routes = {};
+  let asked = 0;
+
+  const start = ({ at, settler, zcashAddress }: Ready) => {
+    const [forGas, forPay] = [visitors(), visitors()];
+    const balance = (address: Address) => client.getBalance({ address });
+    routes = {
+      /** Where the contracts are, for a site that was not told. */
+      'GET /network': async () => ({ testNetwork: at.network }),
+
+      'GET /v0/tokens': async () => [
+        ...at.dollars.map((d) => ({ assetId: d.id, decimals: 18, blockchain: 'bsc', symbol: d.name, price: 1, contractAddress: d.address })),
+        { assetId: ZEC, decimals: 8, blockchain: 'zec', symbol: 'ZEC', price: await price() },
+      ],
+
+      'POST /v0/quote': async (body) => answer(body, { dollars: at.dollars, zecPrice: await price(), zcashAddress: zcashAddress(), keys }),
+
+      'GET /v0/status': async (_, query) => {
+        const [address, memo] = [query.get('depositAddress') ?? '', query.get('depositMemo')];
+        if (memo) {
+          if (!readMemo(memo, keys)) throw new Refused('that memo is not from this desk');
+          const payout = await settler.payout(memo);
+          return progress(payout ? 'SUCCESS' : 'PENDING_DEPOSIT', payout?.hash);
+        }
+        if (!isAddress(address)) throw new Refused('depositAddress is missing');
+        const deposit = getAddress(address);
+        const paid = settler.out.get(deposit);
+        const used = paid || (await client.readContract({ address: at.postern, abi: posternAbi, functionName: 'used', args: [deposit] }));
+        return progress(paid?.mined ? 'SUCCESS' : used ? 'PROCESSING' : 'PENDING_DEPOSIT', paid?.txid);
+      },
+
+      /** A little BNB for gas, so nobody has to find a faucet first. */
+      'POST /gas': async (body) => {
+        const to = forGas(body);
+        if ((await balance(to)) >= GAS / 2n) return {};
+        if ((await balance(sender.address)) < RESERVE) throw new Refused('The desk is out of test BNB. A faucet has more.');
+        return { hash: await sender.pay(to, GAS) };
+      },
+
+      /** Someone paying the address you share, so there is something to see. */
+      'POST /pay': async (body) => {
+        const to = forPay(body);
+        return { hash: await sender.write({ address: at.dollars[0].address, abi: dollarAbi, functionName: 'transfer', args: [to, PAYMENT] }) };
+      },
     };
   };
-  const [forGas, forPay] = [waits(), waits()];
 
-  const routes: Record<string, (body: Record<string, unknown>, query: URLSearchParams) => Promise<unknown>> = {
-    'POST /v0/quote': async (body) => answer(body, at.dollars.map((d) => d.id), await zecPrice(), keys),
-
-    'GET /v0/status': async (_, query) => {
-      const depositAddress = query.get('depositAddress') ?? '';
-      if (!isAddress(depositAddress)) throw new Refused('depositAddress has to be a BNB Chain address');
-      const used = await client.readContract({ address: at.postern, abi: posternAbi, functionName: 'used', args: [depositAddress] });
-      return { depositAddress, status: used ? 'PROCESSING' : 'PENDING_DEPOSIT' };
-    },
-
-    /** A little BNB for gas, so nobody has to find a faucet first. */
-    'POST /gas': async (body) => {
-      const to = forGas(body);
-      if ((await balance(to)) >= GAS / 2n) return {};
-      if ((await balance(sender.address)) < RESERVE) throw new Refused('the desk is out of test BNB. A faucet has more.');
-      return { hash: await sender.pay(to, GAS) };
-    },
-
-    /** Someone paying the address you share, so there is something to see. */
-    'POST /pay': async (body) => {
-      const to = forPay(body);
-      return { hash: await sender.write({ address: at.dollars[0].address, abi: dollarAbi, functionName: 'transfer', args: [to, PAYMENT] }) };
-    },
-  };
-
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://desk');
     const reply = (status: number, body?: unknown) => {
-      response.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' });
-      response.end(body === undefined ? undefined : JSON.stringify(body));
+      const text = typeof body === 'string';
+      response.writeHead(status, { 'content-type': text ? 'text/plain; charset=utf-8' : 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' });
+      response.end(body === undefined || text ? body : JSON.stringify(body));
     };
     if (request.method === 'OPTIONS') return reply(204);
+    if (url.pathname === '/') return reply(200, await page());
+    asked = Date.now();
     const route = routes[`${request.method} ${url.pathname}`];
-    if (!route) return reply(404, { message: 'there is nothing here' });
+    if (!route) return Object.keys(routes).length ? reply(404, { message: 'There is nothing here.' }) : reply(503, { message: 'The desk is still starting. Try again in a minute.' });
     try {
       reply(200, await route(request.method === 'POST' ? await read(request) : {}, url.searchParams));
     } catch (error) {
       if (error instanceof Refused) return reply(400, { message: error.message });
       console.error(error);
-      reply(500, { message: 'the desk could not do that' });
+      reply(500, { message: 'The desk could not do that.' });
     }
   });
+  /** Whether someone was here in the last three minutes. */
+  const busy = () => Date.now() - asked < 3 * 60_000;
+  return { server, start, busy };
 }

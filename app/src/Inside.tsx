@@ -1,26 +1,40 @@
 import { useState, type CSSProperties } from 'react';
 import { isAddress } from 'viem';
+import { total, type Book, type Wallet } from './book';
 import { faultOf, twin } from './check';
-import { Badge, Row } from './Controls';
+import { Badge, Proof, Row } from './Controls';
 import { Icon } from './Icon';
 import { dollars, short, since, when, zec } from './money';
 import { Paste } from './Paste';
 import { cost, type Part } from './plan';
-import { total, ZEC_PRICE, type Book } from './sample';
+
 import { Token } from './Token';
 
 const cash = (usd: number) => `$${dollars(usd)}`;
 
+interface WalletsProps {
+  book: Book;
+  /** the part that waits for a yes in the Zcash wallet */
+  asking?: string | null;
+  onApprove: () => void;
+  /** Opens the send page for a wallet. */
+  onSend: (id: string) => void;
+  /** Sends a part whose time has come. */
+  onPart?: (id: string, part: Part) => void;
+}
+
 /** The private side at rest: what is shielded, and the wallets nobody can tie to the old address. */
-export function Wallets({ book, onApprove, onSend }: { book: Book; onApprove: () => void; onSend: (id: string) => void }) {
+export function Wallets({ book, asking, onApprove, onSend, onPart }: WalletsProps) {
   const waits = (id: string) => book.route === id && book.waiting >= 10;
+  const due = (w: Wallet) => onPart && w.coming.find((p) => !p.left && p.at <= Date.now());
+  const urgent = (w: Wallet) => +(waits(w.id) || !!due(w));
   return (
     <ul className="card list" aria-label="Your wallets">
       <li>
         <Row
           picture={<Token name="ZEC" mark="shield" />}
           title="Shielded"
-          note={zec(book.balance, ZEC_PRICE)}
+          note={book.arriving >= 0.01 ? <em>{cash(book.arriving)} on the way</em> : zec(book.balance, book.zec)}
           end={
             <>
               <b>{cash(book.balance)}</b>
@@ -32,18 +46,23 @@ export function Wallets({ book, onApprove, onSend }: { book: Book; onApprove: ()
       {book.wallets
         .filter((w) => !w.linked)
         // The one that waits for a yes comes first, so the button is never out of sight.
-        .sort((a, b) => +waits(b.id) - +waits(a.id))
+        .sort((a, b) => urgent(b) - urgent(a))
         .map((w) => {
-          const waiting = waits(w.id);
+          const part = due(w);
+          const busy = !!part && part.id === asking;
           const row = (
             <Row
               picture={<Token name={w.holds} mark="BNB" />}
               title={w.name}
-              note={w.coming.length && !waiting ? <em>{cash(total(w.coming))} on the way</em> : short(w.address)}
+              note={busy ? <em>Say yes in your Zcash wallet</em> : (stage(w) ?? short(w.address))}
               end={
-                waiting ? (
+                waits(w.id) ? (
                   <button className="small-button gold" onClick={onApprove}>
                     Approve {cash(book.waiting)}
+                  </button>
+                ) : part && !busy ? (
+                  <button className="small-button gold" onClick={() => onPart!(w.id, part)}>
+                    Send ${part.usd}
                   </button>
                 ) : (
                   <>
@@ -58,7 +77,7 @@ export function Wallets({ book, onApprove, onSend }: { book: Book; onApprove: ()
           );
           return (
             <li key={w.id}>
-              {waiting ? (
+              {waits(w.id) || part ? (
                 row
               ) : (
                 <button className="press" onClick={() => onSend(w.id)}>
@@ -71,6 +90,14 @@ export function Wallets({ book, onApprove, onSend }: { book: Book; onApprove: ()
         })}
     </ul>
   );
+}
+
+/** What is still to come to a wallet, in a few words. */
+function stage({ coming }: Wallet) {
+  const gone = coming.filter((p) => p.left || !p.id);
+  if (gone.length) return <em>{cash(total(gone))} on the way</em>;
+  const next = coming.reduce<Part | null>((a, b) => (a && a.at < b.at ? a : b), null);
+  return next && `Next $${next.usd} at ${moment(next.at)}`;
 }
 
 /** Where new money ends up once it is private. */
@@ -119,26 +146,30 @@ interface SendProps {
   onTo: (id: string) => void;
   onHours: (h: number) => void;
   onAdd: (address: string) => string;
+  /** Takes a part off the plan. */
+  onDrop?: (id: string, part: Part) => void;
 }
 
-export function Send({ book, to, hours, parts, left, others, onTo, onHours, onAdd }: SendProps) {
-  const [adding, setAdding] = useState(false);
+export function Send({ book, to, hours, parts, left, others, onTo, onHours, onAdd, onDrop }: SendProps) {
+  const [adding, setAdding] = useState(!book.wallets.length);
   const wallet = book.wallets.find((w) => w.id === to);
   const pair = parts.length ? twin(total(parts) + total(wallet?.coming ?? []), book.payments) : undefined;
   return (
     <>
-      <div className="people" role="radiogroup" aria-label="Send to">
-        {book.wallets.map((w) => (
-          <button key={w.id} role="radio" aria-checked={to === w.id} onClick={() => onTo(w.id)}>
-            <Token name={w.holds} mark={w.linked ? 'alert' : 'BNB'} />
-            {w.name}
+      {book.wallets.length > 0 && (
+        <div className="people" role="radiogroup" aria-label="Send to">
+          {book.wallets.map((w) => (
+            <button key={w.id} role="radio" aria-checked={to === w.id} onClick={() => onTo(w.id)}>
+              <Token name={w.holds} mark={w.linked ? 'alert' : 'BNB'} />
+              {w.name}
+            </button>
+          ))}
+          <button aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            <Badge name={adding ? 'close' : 'plus'} />
+            New
           </button>
-        ))}
-        <button aria-expanded={adding} onClick={() => setAdding(!adding)}>
-          <Badge name={adding ? 'close' : 'plus'} />
-          New
-        </button>
-      </div>
+        </div>
+      )}
       {adding && (
         <div className="card">
           <NewWallet
@@ -157,7 +188,38 @@ export function Send({ book, to, hours, parts, left, others, onTo, onHours, onAd
         </Warning>
       )}
       <Leaving hours={hours} parts={parts} left={left} others={others} onHours={onHours} />
+      {wallet && <Planned wallet={wallet} onDrop={onDrop && ((part) => onDrop(wallet.id, part))} />}
     </>
+  );
+}
+
+/** What was sent to this wallet before, and what is still to come. */
+function Planned({ wallet: { coming, came }, onDrop }: { wallet: Wallet; onDrop?: (part: Part) => void }) {
+  if (!coming.length && !came.length) return null;
+  const soon = coming.toSorted((a, b) => a.at - b.at);
+  return (
+    <ol className="card trip" aria-label="Sent and planned">
+      {came.slice(0, 3).map((p) => (
+        <li key={p.id}>
+          <span>${p.usd} arrived</span>
+          <Proof on="bnb" tx={p.came!} />
+        </li>
+      ))}
+      {soon.map((p) => (
+        <li key={p.id ?? p.at} data-waiting>
+          <span>{p.left ? `$${p.usd} on its way` : `$${p.usd} at ${moment(p.at)}`}</span>
+          {p.left ? (
+            <Proof on="zcash" tx={p.left.txid} />
+          ) : (
+            onDrop && (
+              <button className="small-button" onClick={() => onDrop(p)}>
+                Cancel
+              </button>
+            )
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
