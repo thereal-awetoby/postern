@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { faultOf, faultOfZcash, twin } from '../src/check.ts';
-import { tooSmall, type Book } from '../src/book.ts';
+import { faultOf, faultOfZcash, tieOf, twin } from '../src/check.ts';
+import { tooSmall, type Book, type Wallet } from '../src/book.ts';
 import { cost, most, plan } from '../src/plan.ts';
 import { open, shielded } from '../src/zcash.ts';
 
@@ -93,4 +93,14 @@ test('a Zcash address that would show the money is refused', () => {
     const typo = orchard.slice(0, i) + (orchard[i] === 'q' ? 'p' : 'q') + orchard.slice(i + 1);
     assert.match(faultOfZcash(typo)!, /typo/);
   }
+});
+
+test('a wallet that gives its owner away is pointed out', () => {
+  const payer = '0x91C2A7F04e5B6D3C8f9017ab2C44d8E6750103aF';
+  const paid = { ...book, payments: [{ ...payments[0], from: payer }] };
+  const wallet = (change: Partial<Wallet>) => ({ address, coming: [], came: [], ...change }) as unknown as Wallet;
+  assert.match(tieOf(wallet({ address: payer.toLowerCase() }), paid)!, /has paid your known address/);
+  assert.match(tieOf(wallet({ used: true }), paid)!, /used before/);
+  assert.equal(tieOf(wallet({ used: false }), paid), undefined);
+  assert.equal(tieOf(wallet({}), paid), undefined);
 });

@@ -1,5 +1,33 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { ECHOES, LIVE_NODES, NEAR, NYM, OTHER_NODES, TEST_NODES } from './src/lib/hosts.ts';
+import written from './src/network.json' with { type: 'json' };
+
+const desk = process.env.VITE_DESK || written.desk;
+const asked = [...TEST_NODES, ...OTHER_NODES, ...LIVE_NODES, ...ECHOES, NEAR, desk].filter(Boolean).map((url) => new URL(url).origin);
+
+const page = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'";
+/**
+ * What the browser lets each page do. The site itself cannot connect to anything. Only its hidden
+ * frames can, to Nym's list of nodes and to gateways, whose names are not known beforehand. The two
+ * pages that work without Nym can also ask the services directly.
+ */
+const rules: Record<string, string> = {
+  'index.html': page,
+  'road.html': `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src ${NYM} wss:; base-uri 'none'; form-action 'none'`,
+  'direct.html': `${page}; connect-src ${asked.join(' ')}`,
+  'report.html': `${page}; connect-src ${NYM} ${asked.join(' ')}`,
+};
+
+const policy: Plugin = {
+  name: 'policy',
+  apply: 'build',
+  transformIndexHtml: (_, { path }) => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: rules[path.slice(1)] }, injectTo: 'head-prepend' }],
+};
 
 // Relative paths, so the build runs from any folder of a site.
-export default defineConfig({ base: './', plugins: [react()] });
+export default defineConfig({
+  base: './',
+  plugins: [react(), policy],
+  build: { modulePreload: { polyfill: false }, chunkSizeWarningLimit: 20_000, rollupOptions: { input: Object.keys(rules) } },
+});

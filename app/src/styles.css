@@ -199,6 +199,26 @@ h1 {
   line-height: 1.2;
   color: var(--ink-2);
 }
+.who small[data-way]::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #f5a50f;
+  vertical-align: 1px;
+}
+.who small[data-way='opening']::before,
+.who small[data-way='slow']::before {
+  animation: beat 1.6s ease-in-out infinite;
+}
+.who small[data-way='down']::before {
+  background: #d8432f;
+}
+.who small[data-way='direct']::before {
+  background: #b9b3a7;
+}
 .who b {
   display: flex;
   align-items: center;
@@ -592,6 +612,12 @@ a {
   height: 22px;
   border-radius: 9px;
   background: #ecd9ae;
+}
+.trip[data-apart] {
+  padding-right: 16px;
+}
+.trip[data-apart] li::after {
+  display: none;
 }
 .trip [data-waiting]::before {
   background: #fff;
@@ -2009,6 +2035,125 @@ a {
   .door:not(:disabled) {
     cursor: pointer;
   }
+}
+
+/* The routing report, a plain page of its own that scrolls. */
+
+html:has(.report) {
+  background: #efede8;
+}
+body:has(.report) {
+  height: auto;
+  overflow: visible;
+}
+.report {
+  --row: 66px;
+  padding: env(safe-area-inset-top, 0px) 16px 64px;
+  background: linear-gradient(#fcfbfa, #efede8 480px);
+}
+.report > * {
+  max-width: 680px;
+  margin-inline: auto;
+}
+.report header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 72px;
+}
+.report header strong {
+  margin-right: auto;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.report h1 {
+  margin-top: 28px;
+  font-size: clamp(38px, 9vw, 52px);
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+}
+.report > p {
+  margin-top: 12px;
+  font-size: 17px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.report-run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+.report-run .button {
+  flex: 1 1 240px;
+}
+.report-run .button:not(.gold),
+.report .card {
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(40 34 20 / 0.08),
+    0 1px 2px rgb(40 34 20 / 0.05),
+    0 18px 36px -22px rgb(40 34 20 / 0.32);
+}
+.report-run .button:disabled {
+  animation: beat 1.8s ease-in-out infinite;
+}
+.report section {
+  margin-top: 40px;
+}
+.report h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.report h2 b {
+  padding: 3px 12px;
+  border-radius: 99px;
+  font-size: 14.5px;
+  letter-spacing: 0;
+}
+.report [data-good='true'] {
+  color: #4a3200;
+  background: linear-gradient(#ffd98a, #ffc44d);
+}
+.report [data-good='false'] {
+  color: #fff;
+  background: #c93a27;
+}
+.report section > p {
+  margin: 5px 0 14px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.report .row-main {
+  padding-block: 11px;
+}
+/* The names of nodes are long, and all of it has to be readable. */
+.report .row-text b,
+.report .row-text small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.report details {
+  margin-top: 40px;
+}
+.report summary {
+  padding: 12px 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+.report pre {
+  overflow-x: auto;
+  padding: 18px;
+  border-radius: 20px;
+  font: 13px/1.5 ui-monospace, 'SF Mono', Menlo, monospace;
+  letter-spacing: 0;
+  background: #fff;
 }
 
 @media (prefers-reduced-motion: reduce) {

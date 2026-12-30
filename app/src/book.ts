@@ -26,6 +26,10 @@ export interface Wallet {
   came: Part[];
   /** why a payment here would tie the two sides together */
   linked?: string;
+  /** whether anything had happened in it before it was added here */
+  used?: boolean;
+  /** its address was typed in, and nothing was sent there yet */
+  typed?: boolean;
 }
 
 export interface Rules {
@@ -58,10 +62,27 @@ export interface Book {
   door: Rules;
 }
 
+/** An address nothing is known about yet. */
+export const empty: Omit<Book, 'address'> = {
+  outside: 0,
+  balance: 0,
+  arriving: 0,
+  payments: [],
+  wallets: [],
+  route: 'stay',
+  waiting: 0,
+  zec: 0,
+  used: 0,
+  door: { open: false, perDay: 500, cost: 3, auto: true, to: '' },
+};
+
 export const total = (parts: Part[]) => parts.reduce((sum, p) => sum + p.usd, 0);
 
 /** All that is on the private side. */
 export const kept = (b: Book) => b.balance + b.arriving + b.wallets.reduce((sum, w) => sum + w.usd + total(w.coming), 0);
+
+/** The owner's wallets, without an address that was only typed in. */
+export const settled = (b: Book) => b.wallets.filter((w) => !w.typed || w.id === b.route);
 
 /** A payment that would go over the daily limit waits for the next day. */
 export const overLimit = (b: Book, p: Payment) => b.used + p.usd > b.door.perDay;

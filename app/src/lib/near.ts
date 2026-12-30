@@ -110,10 +110,10 @@ export interface Ask {
 
 type Request = Omit<SignedQuote['quoteRequest'], 'dry' | 'depositType' | 'refundType' | 'recipientType' | 'deadline'>;
 
-async function ask(service: string, request: Request): Promise<SignedQuote> {
-  const response = await fetch(`${service}/v0/quote`, {
+async function ask(service: string, request: Request, get = fetch): Promise<SignedQuote> {
+  const response = await get(`${service}/v0/quote`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
       dry: false,
       depositType: 'ORIGIN_CHAIN',
@@ -130,9 +130,12 @@ async function ask(service: string, request: Request): Promise<SignedQuote> {
   return answer;
 }
 
-/** Asks for a signed quote from a BNB Chain token to ZEC. `service` is NEAR's address, or our test desk's. */
-export const askForQuote = (service: string, { from, amount, owner, zcashAddress, maxCostBps }: Ask) =>
-  ask(service, {
+/**
+ * Asks for a signed quote from a BNB Chain token to ZEC. `service` is NEAR's address, or our test
+ * desk's, and `get` is the way there.
+ */
+export const askForQuote = (service: string, { from, amount, owner, zcashAddress, maxCostBps }: Ask, get?: typeof fetch) => {
+  const request = {
     swapType: 'EXACT_INPUT',
     // The price may move by this much before the swap is called off. It counts toward the owner's limit.
     slippageTolerance: Math.min(100, Math.floor(maxCostBps / 3)),
@@ -141,11 +144,13 @@ export const askForQuote = (service: string, { from, amount, owner, zcashAddress
     amount: String(amount),
     refundTo: owner,
     recipient: zcashAddress,
-  });
+  };
+  return ask(service, request, get);
+};
 
 /**
  * Asks for a quote from ZEC back to an exact amount of a BNB Chain token. `zcashAddress` takes the
  * refund if there is one. NEAR shows it, so it has to be one that was never used before.
  */
-export const askForReturn = (service: string, { to, amount, owner, zcashAddress }: { to: string; amount: bigint; owner: Address; zcashAddress: string }) =>
-  ask(service, { swapType: 'EXACT_OUTPUT', slippageTolerance: 100, originAsset: ZEC, destinationAsset: to, amount: String(amount), refundTo: zcashAddress, recipient: owner });
+export const askForReturn = (service: string, { to, amount, owner, zcashAddress }: { to: string; amount: bigint; owner: Address; zcashAddress: string }, get?: typeof fetch) =>
+  ask(service, { swapType: 'EXACT_OUTPUT', slippageTolerance: 100, originAsset: ZEC, destinationAsset: to, amount: String(amount), refundTo: zcashAddress, recipient: owner }, get);

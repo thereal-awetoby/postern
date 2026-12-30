@@ -16,23 +16,26 @@ import {
   type Abi,
   type Address,
   type EIP1193Provider,
-  type PublicClient,
-  type WalletClient,
+  type Hash,
 } from 'viem';
-import { total, type Book, type Payment, type Rules, type Wallet } from '../book';
+import { empty, total, type Book, type Payment, type Rules, type Wallet } from '../book';
 import type { Part } from '../plan';
 import { askForQuote, askForReturn, forContract, signedText, ZEC, type SignedQuote } from './near.ts';
-import { DESK, testNetwork } from './network';
+import { OTHER_NODES } from './hosts.ts';
+import type { Kept } from './kept';
+import { contracts, DESK } from './network';
 import { connectNoir, type Noir } from './noir';
-import { bscTestnet, connect, deployment, dollarAbi, eventsBetween, historyOf, OTHER_NODES, posternAbi, rulesOf, signatureAbi, type Deployment } from './testnet.ts';
+import { apart, known } from './roads';
+import { blockNow, bnbOf, bscTestnet, connect, dollarAbi, eventsBetween, historyOf, posternAbi, rulesOf, signatureAbi, STRETCH, type Deployment } from './testnet.ts';
 import type { Found } from './wallets';
 
 /** How far back to look for who paid, which is about five hours on BNB Chain. */
 const LOOK = 40_000n;
+/** Older events are read this many at a time, so a long history does not hold up the page. */
+const PART = 8;
 /** Enough BNB for the first signatures. */
 const GAS = parseEther('0.0003');
 const CENT = parseUnits('0.01', 18);
-const FIRST: Rules = { open: false, perDay: 500, cost: 3, auto: true, to: '' };
 
 export interface Task {
   word: string;
@@ -53,11 +56,12 @@ interface Call {
 }
 
 const usd = (units: bigint) => Number(formatUnits(units, 18));
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** The desk stands in for NEAR on the test networks. If it is asleep, the first question wakes it up. */
-async function desk<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch(DESK + path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {
-    throw new Error('The test desk does not answer. Try again in a minute.');
+async function desk<T>(path: string, body?: object, road = known): Promise<T> {
+  const response = await road.fetch(DESK + path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch((error) => {
+    throw road.state === 'down' ? error : new Error('The test desk does not answer. Try again in a minute.');
   });
   const answer = await response.json();
   if (!response.ok) throw new Error(answer.message);
@@ -65,12 +69,11 @@ async function desk<T>(path: string, body?: object): Promise<T> {
 }
 
 /** Asks a wallet for its address. Without `ask` it only looks whether the wallet said yes before. */
-export const start = plainly(async (found: Found, ask: boolean): Promise<Live | null> => {
+export const start = plainly(async (found: Found, ask: boolean, onYes?: () => void): Promise<Live | null> => {
   const [owner] = await found.provider.request({ method: ask ? 'eth_requestAccounts' : 'eth_accounts' });
   if (!owner) return null;
-  const client = connect();
-  const at = await deployment(client, testNetwork() as Address);
-  const live = new Live(found, owner, client, createWalletClient({ account: owner, chain: bscTestnet, transport: custom(found.provider) }), at);
+  onYes?.();
+  const live = new Live(found, owner, await contracts());
   live.noir = await connectNoir(false);
   return live;
 });
@@ -82,13 +85,16 @@ export class Live {
   readonly icon?: string;
   readonly provider: EIP1193Provider;
 
-  /** what went through, newest first, and the block of the last event in there */
+  /** what went through, newest first, the block of the last event in there, and where the unread ones go on */
   private gone: Payment[] = [];
   private last = 0n;
+  private rest = 0n;
   /** what is still in front of the door, and the state it was worked out for */
   private here: Payment[] = [];
   private hereFor = '';
   private held: Held[] = [];
+  /** approvals that were signed already, which the chain may not show yet */
+  private readonly approved = new Map<Address, Hash>();
   private to = '';
   private zec = 0;
   private priced = 0;
@@ -101,45 +107,58 @@ export class Live {
   private readonly landed = new Set<string>();
   /** payouts the desk has made, by the memo they were asked for with */
   private readonly paidOut = new Map<string, string>();
-  private readonly apart = connect(OTHER_NODES);
+  /** the dollars in the owner's other wallets at the last look */
+  private readonly others = new Map<string, number>();
+  private nextLook = 0;
+
+  private readonly client = connect(undefined, known.fetch);
+  private readonly apart = connect(OTHER_NODES, apart.fetch);
+  private readonly wallet;
 
   constructor(
     { id, name, icon, provider }: Found,
     readonly owner: Address,
-    private readonly client: PublicClient,
-    private readonly wallet: WalletClient,
     private readonly at: Deployment,
   ) {
     [this.id, this.name, this.icon, this.provider] = [id, name, icon, provider];
+    this.wallet = createWalletClient({ account: owner, chain: bscTestnet, transport: custom(provider) });
   }
+
+  /** Goes on from what this browser remembers, so there is something to show and nothing old is read again. */
+  resume({ book, postern, last, rest }: Kept): Book | null {
+    if (postern !== this.at.postern) return null;
+    [this.gone, this.last, this.rest, this.to, this.zec] = [book.payments.filter((p) => p.gone), BigInt(last), BigInt(rest), book.door.to, book.zec];
+    for (const w of book.wallets) this.others.set(w.id, w.usd);
+    return book;
+  }
+
+  /** What to remember. */
+  keep = (book: Book): Kept => ({ book, postern: this.at.postern, last: Number(this.last), rest: Number(this.rest) });
 
   /** Reads this address from the chain, and returns what that changes on the page. */
   async read(book: Book): Promise<(b: Book) => Book> {
     const { client, at, owner } = this;
-    const [rules, held, others, block] = await Promise.all([
-      rulesOf(client, at.postern, owner),
-      Promise.all(at.dollars.map(this.hold)),
-      Promise.all(book.wallets.map(this.holdings)),
-      client.getBlockNumber({ cacheTime: 0 }),
-    ]);
-    this.held = held;
-    if (rules.last !== this.last) await this.catchUp(rules.last);
-    await Promise.all([this.lookOut(block), this.lookIn()]);
-    // The desk may be slow or asleep. What it says is for the next time.
-    void this.askDesk(book.wallets.flatMap((w) => w.coming));
+    // The desk may be slow or asleep, and the other wallets have a road of their own. What they say is
+    // for the next time. Only without a price there is nothing to show yet.
+    const priced = this.askDesk();
+    void this.lookApart(book.wallets);
+    const [rules, held, block] = await Promise.all([rulesOf(client, at.postern, owner), this.hold(), blockNow(client)]);
+    await this.catchUp(rules.last);
+    await Promise.all([this.lookOut(block), this.lookIn(), this.zec || Promise.race([priced, pause(15_000)])]);
 
-    const { zec, to, paidOut } = this;
+    const { zec, to, paidOut, others } = this;
     const [arrived, arriving] = [true, false].map((yes) => this.gone.filter((p) => this.landed.has(p.id) === yes).reduce((n, p) => n + p.trip!.zec, 0) * zec);
     const payments = [...this.here, ...this.gone];
-    const door: Rules = rules.last === 0n ? FIRST : { open: rules.open, perDay: usd(rules.dailyCap), cost: rules.maxCostBps / 100, auto: !isAddressEqual(rules.keeper, owner), to };
+    const door: Rules = rules.last === 0n ? empty.door : { open: rules.open, perDay: usd(rules.dailyCap), cost: rules.maxCostBps / 100, auto: !isAddressEqual(rules.keeper, owner), to };
     return (b) => {
-      const wallets = b.wallets.map((w, i): Wallet => {
+      const wallets = b.wallets.map((w): Wallet => {
+        const usd = others.get(w.id) ?? w.usd;
         const paid = (p: Part) => paidOut.has(p.left?.memo ?? '');
         const done = w.coming.filter(paid).map((p) => ({ ...p, came: paidOut.get(p.left!.memo) }));
         const coming = w.coming.filter((p) => !paid(p));
         // Money can be there before the desk says so. Until then it counts as on its way, and not twice.
-        const early = Math.min(total(coming.filter((p) => p.left)), Math.max(0, others[i] - w.usd - total(done)));
-        return { ...w, usd: others[i] - early, coming, came: [...done, ...w.came] };
+        const early = Math.min(total(coming.filter((p) => p.left)), Math.max(0, usd - w.usd - total(done)));
+        return { ...w, usd: usd - early, coming, came: [...done, ...w.came] };
       });
       // What is planned but has not left yet is still in the wallet. It is counted where it is going.
       const planned = total(wallets.flatMap((w) => w.coming.filter((p) => !p.left)));
@@ -148,77 +167,127 @@ export class Live {
     };
   }
 
-  /** The test dollars in one of the owner's other wallets, or what was there before if the node does not answer. */
-  private holdings = async ({ address, usd: before }: Wallet) => {
-    const read = (d: Dollar) => this.apart.readContract({ address: d.address, abi: dollarAbi, functionName: 'balanceOf', args: [address as Address] });
-    return Promise.all(this.at.dollars.map(read)).then((all) => all.reduce((n, units) => n + usd(units), 0), () => before);
-  };
-
-  private hold = async (dollar: Dollar): Promise<Held> => {
-    const token = { address: dollar.address, abi: dollarAbi } as const;
-    const [balance, allowed] = await Promise.all([
-      this.client.readContract({ ...token, functionName: 'balanceOf', args: [this.owner] }),
-      this.client.readContract({ ...token, functionName: 'allowance', args: [this.owner, this.at.postern] }),
+  /**
+   * The test dollars in the owner's other wallets, and the payouts on their way there. This keeps a
+   * clock of its own. If it always asked together with the rest, the times would give away that both
+   * belong to one owner.
+   */
+  private async lookApart(wallets: Wallet[]) {
+    if (Date.now() < this.nextLook) return;
+    this.nextLook = Infinity;
+    await pause(4000 * Math.random());
+    const read = (address: string, d: Dollar) => this.apart.readContract({ address: d.address, abi: dollarAbi, functionName: 'balanceOf', args: [address as Address] });
+    const coming = wallets.flatMap((w) => w.coming).filter((p) => p.left);
+    // What does not answer changes nothing.
+    await Promise.allSettled([
+      ...wallets.map(async ({ id, address }) => this.others.set(id, (await Promise.all(this.at.dollars.map((d) => read(address, d)))).reduce((n, units) => n + usd(units), 0))),
+      ...coming.map(async ({ left }) => {
+        const { done, hash } = await this.status({ depositAddress: 'zcash', depositMemo: left!.memo }, apart);
+        if (done) this.paidOut.set(left!.memo, hash);
+      }),
     ]);
-    return { ...dollar, balance, allowed };
-  };
+    this.nextLook = Date.now() + (coming.length ? 4000 : 15_000) * (1 + Math.random());
+  }
 
-  /** Reads the events that are new since last time, from the newest one back. */
+  /** Whether a wallet has a past: it has sent something, or someone has given it BNB. */
+  async usedBefore(address: Address) {
+    const [sent, holds] = await Promise.all([this.apart.getTransactionCount({ address }), bnbOf(this.apart, address)]);
+    return sent > 0 || holds > 0n;
+  }
+
+  /** What the owner has of each dollar, and lets the contract move. */
+  private async hold() {
+    const read = async (dollar: Dollar): Promise<Held> => {
+      const token = { address: dollar.address, abi: dollarAbi } as const;
+      const [balance, allowed] = await Promise.all([
+        this.client.readContract({ ...token, functionName: 'balanceOf', args: [this.owner] }),
+        this.client.readContract({ ...token, functionName: 'allowance', args: [this.owner, this.at.postern] }),
+      ]);
+      return { ...dollar, balance, allowed };
+    };
+    return (this.held = await Promise.all(this.at.dollars.map(read)));
+  }
+
+  /** Reads the events that are new since last time. If there are none, it reads a few more of the old ones. */
   private async catchUp(last: bigint) {
     const { client, at, owner } = this;
+    const older = last === this.last;
+    const until = older ? 0n : this.last;
+    let rest = older ? this.rest : last;
     const fresh = [];
-    for await (const event of historyOf(client, at.postern, owner, last)) {
-      if (event.blockNumber <= this.last) break;
-      fresh.push(event);
+    for await (const { events, before } of historyOf(client, at.postern, owner, rest)) {
+      fresh.push(...events);
+      rest = before;
+      if (rest <= until || fresh.length >= PART) break;
     }
+    if (!fresh.length) return;
+    const newest = fresh.find((e) => e.eventName !== 'Closed');
+    let to = newest?.eventName === 'Opened' ? newest.args.zcashAddress : '';
     const moves = await Promise.all(
       fresh.map(async (event): Promise<Payment[]> => {
         if (event.eventName !== 'Moved') return [];
         const { token, amount, depositAddress, previous } = event.args;
         const { address, name } = at.dollars.find((d) => isAddressEqual(d.address, token))!;
-        const [{ input }, [paid]] = await Promise.all([client.getTransaction({ hash: event.transactionHash }), this.paid(address, previous, event.blockNumber)]);
+        // Who paid is good to know, but the page can do without.
+        const paying = this.paid(address, previous, event.blockNumber).next();
+        const [{ input }, paid] = await Promise.all([client.getTransaction({ hash: event.transactionHash }), paying.then((log) => log.value?.args.from).catch(() => undefined)]);
         const quote = decodeFunctionData({ abi: posternAbi, data: input }).args![0] as ReturnType<typeof forContract>;
+        if (event === newest) to = quote.recipient;
         const time = Date.parse(quote.timestamp);
         const zec = Number(quote.amountOut) / 1e8;
         this.zec ||= Number(quote.amountOutUsd) / zec;
-        return [{ id: depositAddress, usd: usd(amount), token: name, from: paid?.args.from, at: time, gone: time, trip: { bnb: event.transactionHash, zec } }];
+        return [{ id: depositAddress, usd: usd(amount), token: name, from: paid, at: time, gone: time, trip: { bnb: event.transactionHash, zec } }];
       }),
     );
-    const opened = fresh.find((e) => e.eventName === 'Opened');
-    if (opened?.eventName === 'Opened') this.to = opened.args.zcashAddress;
-    this.gone = [...moves.flat(), ...this.gone];
+    // With a gap to what was known, everything older is read again.
+    const joins = older || rest <= until;
+    this.gone = older ? [...this.gone, ...moves.flat()] : [...moves.flat(), ...(joins ? this.gone : [])];
+    if (older || !joins) this.rest = rest;
+    if (to && (!older || !this.to)) this.to = to;
     this.last = last;
   }
 
-  /** The payments of one token that reached the owner between two blocks, newest first. */
-  private async paid(token: Address, from: bigint, to: bigint) {
+  /** The payments of one token that reached the owner between two blocks, newest first. It looks no further back than it has to. */
+  private async *paid(token: Address, from: bigint, to: bigint) {
     const start = [from, to - LOOK, 0n].reduce((a, b) => (b > a ? b : a));
     const event = getAbiItem({ abi: dollarAbi, name: 'Transfer' });
-    const logs = await eventsBetween(start, to, (fromBlock, toBlock) => this.client.getLogs({ address: token, event, args: { to: this.owner }, fromBlock, toBlock, strict: true }));
-    return logs.reverse();
+    // Most of them are a few blocks old, and every node answers for a hundred.
+    for (let end = to, size = 100n; end >= start; end -= size, size = STRETCH) {
+      const at = end - size + 1n;
+      const logs = await eventsBetween(at > start ? at : start, end, (fromBlock, toBlock) => this.client.getLogs({ address: token, event, args: { to: this.owner }, fromBlock, toBlock, strict: true }));
+      yield* logs.reverse();
+    }
   }
 
   /** What is in front of the door. The oldest money leaves first, so what is left is from the newest payments. */
   private async lookOut(block: bigint) {
     const state = `${this.last} ${this.held.map((d) => d.balance)}`;
     if (state === this.hereFor) return;
+    let sure = true;
     const lists = await Promise.all(
       this.held.map(async ({ address, name, balance }): Promise<Payment[]> => {
         let left = balance;
         const list: Payment[] = [];
-        for (const log of left < CENT ? [] : await this.paid(address, this.last, block)) {
-          const amount = log.args.value < left ? log.args.value : left;
-          if (amount < CENT) break;
-          left -= amount;
-          const at = log.blockTimestamp ? Number(log.blockTimestamp) * 1000 : Date.now() - Number(block - log.blockNumber) * 450;
-          list.push({ id: `${log.transactionHash} ${log.logIndex}`, usd: usd(amount), token: name, from: log.args.from, at });
+        try {
+          if (left >= CENT)
+            for await (const log of this.paid(address, this.last, block)) {
+              const amount = log.args.value < left ? log.args.value : left;
+              if (amount < CENT) continue;
+              left -= amount;
+              const at = log.blockTimestamp ? Number(log.blockTimestamp) * 1000 : Date.now() - Number(block - log.blockNumber) * 450;
+              list.push({ id: `${log.transactionHash} ${log.logIndex}`, usd: usd(amount), token: name, from: log.args.from, at });
+              if (left < CENT) break;
+            }
+        } catch {
+          // Without the events it is still known how much there is, only not from whom.
+          sure = false;
         }
         if (left >= CENT) list.push({ id: `${name} before`, usd: usd(left), token: name, at: 0 });
         return list;
       }),
     );
     this.here = lists.flat().sort((a, b) => b.at - a.at);
-    this.hereFor = state;
+    if (sure) this.hereFor = state;
   }
 
   /** Which payments have landed on the private side. Noir knows best. Without it, the desk's word counts. */
@@ -235,35 +304,31 @@ export class Live {
     }
   }
 
-  /** What one ZEC costs, and how far the swaps have got, both ways. */
-  private async askDesk(parts: Part[]) {
+  /** What one ZEC costs, and how far the swaps on the way in have got. */
+  private async askDesk() {
     if (this.asking) return;
     this.asking = true;
-    const status = async (query: Record<string, string>) => {
-      const { status, swapDetails } = await desk<{ status: string; swapDetails: { destinationChainTxHashes: { hash: string }[] } }>(`/v0/status?${new URLSearchParams(query)}`);
-      return { done: status === 'SUCCESS', hash: swapDetails.destinationChainTxHashes[0]?.hash };
-    };
     const price = async () => {
       if (Date.now() - this.priced < 60_000) return;
       const tokens = await desk<{ assetId: string; price: number }[]>('/v0/tokens');
       this.zec = tokens.find((t) => t.assetId === ZEC)?.price ?? this.zec;
       this.priced = Date.now();
     };
+    const underway = this.gone.filter(({ trip }) => !trip!.zcash || !trip!.done);
     await Promise.allSettled([
       price(),
-      ...this.gone.slice(0, 30).map(async ({ id, trip }) => {
-        if (trip!.zcash && trip!.done) return;
-        const { done, hash } = await status({ depositAddress: id });
+      ...underway.slice(0, 4).map(async ({ id, trip }) => {
+        const { done, hash } = await this.status({ depositAddress: id }, known);
         trip!.zcash = hash;
         trip!.done ||= done;
       }),
-      ...parts.map(async ({ left }) => {
-        if (!left) return;
-        const { done, hash } = await status({ depositAddress: 'zcash', depositMemo: left.memo });
-        if (done) this.paidOut.set(left.memo, hash);
-      }),
     ]);
     this.asking = false;
+  }
+
+  private async status(query: Record<string, string>, road: typeof known) {
+    const { status, swapDetails } = await desk<{ status: string; swapDetails: { destinationChainTxHashes: { hash: string }[] } }>(`/v0/status?${new URLSearchParams(query)}`, undefined, road);
+    return { done: status === 'SUCCESS', hash: swapDetails.destinationChainTxHashes[0]?.hash };
   }
 
   /** The desk pays the address, so there is something to see. */
@@ -271,23 +336,23 @@ export class Live {
 
   /** Signs what is still missing, one after the other: the network, the two approvals and the door itself. */
   open = plainly(async ({ open, to, auto, cost, perDay }: Rules, tell: (task: Task) => void) => {
-    const { at, name, owner } = this;
-    this.held = await Promise.all(at.dollars.map(this.hold));
-    const steps = this.held
-      .filter((d) => d.allowed < maxUint256 / 2n)
-      .map((d) => ({ word: `Approve ${d.name} in ${name}`, run: () => this.write({ address: d.address, abi: dollarAbi, functionName: 'approve', args: [at.postern, maxUint256] }) }));
-    steps.push({
-      word: open ? `Sign the new rules in ${name}` : `Open the door in ${name}`,
-      run: () => this.write({ address: at.postern, abi: posternAbi, functionName: 'open', args: [to, auto ? zeroAddress : owner, cost * 100, parseUnits(String(perDay), 18)] }),
-    });
-    if ((await this.wallet.getChainId()) !== bscTestnet.id) steps.unshift({ word: `Switch ${name} to BNB testnet`, run: () => this.toTestnet() });
-
-    tell({ word: 'Getting test BNB for gas', at: 0, of: steps.length });
-    await this.fuel();
-    for (const [i, { word, run }] of steps.entries()) {
-      tell({ word, at: i, of: steps.length });
-      await run();
+    const { at, name, owner, approved } = this;
+    tell({ word: 'Getting ready', at: 0, of: 1 });
+    const [held] = await Promise.all([this.hold(), this.fuel()]);
+    const missing = held.filter((d) => d.allowed < maxUint256 / 2n && !approved.has(d.address));
+    const of = missing.length + 1;
+    const rules: Call = { address: at.postern, abi: posternAbi, functionName: 'open', args: [to, auto ? zeroAddress : owner, cost * 100, parseUnits(String(perDay), 18)] };
+    // Tried first, so the wallet never shows a call that would fail.
+    await Promise.all([this.try(rules), this.toTestnet(() => tell({ word: `Switch ${name} to BNB testnet`, at: 0, of }))]);
+    for (const [i, dollar] of missing.entries()) {
+      tell({ word: `Approve ${dollar.name} in ${name}`, at: i, of });
+      const approve: Call = { address: dollar.address, abi: dollarAbi, functionName: 'approve', args: [at.postern, maxUint256] };
+      approved.set(dollar.address, await this.wallet.writeContract(this.mine(approve)));
     }
+    tell({ word: open ? `Sign the new rules in ${name}` : `Open the door in ${name}`, at: of - 1, of });
+    const opened = await this.wallet.writeContract(this.mine(rules));
+    tell({ word: 'Waiting for BNB testnet', at: of, of });
+    await Promise.all([...approved.values(), opened].map(this.onChain)).finally(() => approved.clear());
   });
 
   close = plainly(async (tell: (task: Task) => void) => {
@@ -300,7 +365,7 @@ export class Live {
   pass = plainly(async ({ token, usd }: Payment, { to, cost }: Rules) => {
     const { id, address, balance } = this.held.find((d) => d.name === token)!;
     const amount = parseUnits(usd.toFixed(18), 18);
-    const quote = await askForQuote(DESK, { from: id, amount: amount < balance ? amount : balance, owner: this.owner, zcashAddress: to, maxCostBps: cost * 100 });
+    const quote = await askForQuote(DESK, { from: id, amount: amount < balance ? amount : balance, owner: this.owner, zcashAddress: to, maxCostBps: cost * 100 }, known.fetch);
     await this.toTestnet();
     await this.write({ address: this.at.postern, abi: posternAbi, functionName: 'move', args: [forContract(quote, address)] });
   });
@@ -318,32 +383,43 @@ export class Live {
     if (!noir) throw new Error('Sending ZEC from here needs Noir Wallet.');
     const amount = parseUnits(String(usd), 18);
     const asked = { to: at.dollars.find((d) => d.name === holds)!.id, amount, owner: address as Address, zcashAddress: noir.address };
-    const quote = await askForReturn(DESK, asked);
+    const quote = await askForReturn(DESK, asked, apart.fetch);
     const { recipient, destinationAsset } = quote.quoteRequest;
     if (recipient !== address || destinationAsset !== asked.to || quote.quote.amountOut !== String(amount) || !(await this.signed(quote))) throw new Error('That quote is not the one that was asked for.');
     const { depositAddress, depositMemo, amountInFormatted } = quote.quote;
-    return { txid: await noir.send(depositAddress, amountInFormatted, depositMemo), memo: depositMemo! };
+    const txid = await noir.send(depositAddress, amountInFormatted, depositMemo);
+    this.nextLook = 0;
+    return { txid, memo: depositMemo! };
   });
 
   /** On the way back no contract stands in between, so the page checks the quote with the contract's own key. */
-  private async signed(quote: SignedQuote) {
-    const { client, at } = this;
-    const near = await client.readContract({ address: at.postern, abi: posternAbi, functionName: 'near' });
+  private signed(quote: SignedQuote) {
     const { r, s } = forContract(quote, zeroAddress);
-    return client.readContract({ address: near, abi: signatureAbi, functionName: 'valid', args: [sha256(toBytes(signedText(quote))), r, s] });
+    return this.apart.readContract({ address: this.at.near, abi: signatureAbi, functionName: 'valid', args: [sha256(toBytes(signedText(quote))), r, s] });
   }
+
+  private mine = (call: Call) => ({ ...call, account: this.owner, chain: bscTestnet });
+  private try = (call: Call) => this.client.simulateContract(this.mine(call));
 
   /** Tries the call first, so the wallet never shows one that would fail. Then waits until it is on chain. */
   private async write(call: Call) {
-    const request = { ...call, account: this.owner, chain: bscTestnet };
-    await this.client.simulateContract(request);
-    const hash = await this.wallet.writeContract(request);
-    const { status } = await this.client.waitForTransactionReceipt({ hash, pollingInterval: 700 });
-    if (status !== 'success') throw new Error('BNB testnet turned that down.');
+    await this.try(call);
+    await this.onChain(await this.wallet.writeContract(this.mine(call)));
   }
 
-  private async toTestnet() {
+  private onChain = async (hash: Hash) => {
+    for (let i = 0; i < 40; i++) {
+      const receipt = await this.client.getTransactionReceipt({ hash }).catch(() => null);
+      if (receipt?.status === 'reverted') throw new Error('BNB testnet turned that down.');
+      if (receipt) return;
+      await pause(1000);
+    }
+    throw new Error('BNB testnet has not taken that yet. Look again in a minute.');
+  };
+
+  private async toTestnet(asking = () => {}) {
     if ((await this.wallet.getChainId()) === bscTestnet.id) return;
+    asking();
     try {
       await this.wallet.switchChain(bscTestnet);
     } catch (error) {
@@ -356,10 +432,10 @@ export class Live {
 
   /** The desk gives a new wallet a little test BNB, so nobody has to find a faucet first. */
   private async fuel() {
-    const has = async () => (await this.client.getBalance({ address: this.owner })) >= GAS;
+    const has = async () => (await bnbOf(this.client, this.owner)) >= GAS;
     if (await has()) return;
     await desk('/gas', { to: this.owner });
-    for (let i = 0; i < 20 && !(await has()); i++) await new Promise((done) => setTimeout(done, 700));
+    for (let i = 0; i < 20 && !(await has()); i++) await pause(700);
   }
 }
 

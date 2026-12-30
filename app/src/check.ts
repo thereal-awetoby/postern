@@ -1,5 +1,5 @@
 import { isAddress } from 'viem';
-import type { Book, Payment } from './book.ts';
+import type { Book, Payment, Wallet } from './book.ts';
 import { open, shielded } from './zcash.ts';
 
 /** What is wrong with a BNB address as a place for private money, or nothing. */
@@ -7,6 +7,13 @@ export function faultOf(text: string, book: Book): string | null {
   if (!isAddress(text)) return text.length >= 42 || !/^0?x?[0-9a-f]*$/i.test(text) ? 'That is not a BNB address.' : null;
   if (text.toLowerCase() === book.address.toLowerCase()) return 'That is the address people know. The money would be back where it started.';
   return null;
+}
+
+/** What gives a wallet away as the owner's, or as someone's, or nothing. */
+export function tieOf({ address, linked, used }: Wallet, book: Book) {
+  if (linked) return linked;
+  if (book.payments.some((p) => p.from?.toLowerCase() === address.toLowerCase())) return 'This wallet has paid your known address. Sending here ties the two together.';
+  return used ? 'This wallet was used before. Whoever knows it sees this money come in.' : undefined;
 }
 
 /** What is wrong with a Zcash address as the place behind the door, or nothing. */

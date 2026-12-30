@@ -13,6 +13,7 @@
   "dependencies": {
     "@noble/hashes": "1.8.0",
     "@noir-wallet/sdk": "2.2.0",
+    "@nymproject/mix-fetch": "3.1.2",
     "@scure/base": "1.2.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",

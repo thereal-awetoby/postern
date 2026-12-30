@@ -21,7 +21,7 @@ COPY app/package.json app/
 COPY desk/package.json desk/
 RUN npm ci --omit=dev -w desk && chown node desk
 COPY app/src/network.json app/src/zcash.ts app/src/
-COPY app/src/lib/near.ts app/src/lib/testnet.ts app/src/lib/
+COPY app/src/lib/hosts.ts app/src/lib/near.ts app/src/lib/testnet.ts app/src/lib/
 COPY desk/src desk/src
 COPY --from=contracts /contracts/out/TestNetwork.sol contracts/out/TestNetwork.sol
 COPY --from=wallet /usr/local/cargo/bin/zcash-devtool /usr/local/bin/

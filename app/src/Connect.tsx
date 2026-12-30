@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Row } from './Controls';
 import { Icon } from './Icon';
 import { findWallets, isNoir, type Found } from './lib/wallets';
+import { useWay, Way, WithoutNym } from './Way';
 
 /** What to do when there is no wallet in this browser. On a phone, a wallet opens the page in its own. */
 const elsewhere = () => {
@@ -18,9 +19,16 @@ const elsewhere = () => {
 };
 
 /** The wallets in this browser. */
-export function Connect({ onPick }: { onPick: (wallet: Found) => Promise<unknown> }) {
+export function Connect({ onPick }: { onPick: (wallet: Found, ask: boolean, onYes: () => void) => Promise<unknown> }) {
   const [all, setAll] = useState<Found[] | null>(null);
-  const [asked, setAsked] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ id: string; yes: boolean } | null>(null);
+  const way = useWay();
+  const pick = async (wallet: Found) => {
+    setAsked({ id: wallet.id, yes: false });
+    await onPick(wallet, true, () => setAsked({ id: wallet.id, yes: true }));
+    setAsked(null);
+  };
+  const opening = way.state === 'opening' || way.state === 'slow';
   useEffect(() => {
     const late = setTimeout(() => setAll((found) => found ?? []), 600);
     const stop = findWallets(setAll);
@@ -30,16 +38,23 @@ export function Connect({ onPick }: { onPick: (wallet: Found) => Promise<unknown
     };
   }, []);
 
+  if (way.state === 'down')
+    return (
+      <>
+        <Way />
+        <p className="hint">Some networks block Nym. Another one may let it through.</p>
+      </>
+    );
   return (
     <>
       <ul className="card list" aria-label="Wallets">
         {all?.map((w) => (
           <li key={w.id}>
-            <button className="press" disabled={asked !== null} onClick={() => (setAsked(w.id), onPick(w).finally(() => setAsked(null)))}>
+            <button className="press" disabled={asked !== null} onClick={() => pick(w)}>
               <Row
                 picture={w.icon ? <img className="app-icon" src={w.icon} alt="" /> : <Badge name="wallet" />}
                 title={w.name}
-                note={asked === w.id ? <em>Say yes in the wallet</em> : isNoir(w) ? 'Holds your ZEC too' : 'In this browser'}
+                note={asked?.id === w.id ? <em>{!asked.yes ? 'Say yes in the wallet' : opening ? way.word : 'Reading BNB testnet'}</em> : isNoir(w) ? 'Holds your ZEC too' : 'In this browser'}
                 end={<Icon name="next" />}
               />
             </button>
@@ -61,7 +76,20 @@ export function Connect({ onPick }: { onPick: (wallet: Found) => Promise<unknown
             </li>
           ))}
       </ul>
-      <p className="hint">{all?.length === 0 ? 'There is no wallet in this browser yet.' : 'This runs on the BNB and Zcash test networks. No real money moves.'}</p>
+      {way.state === 'slow' && (
+        <ul className="card list">
+          <WithoutNym />
+        </ul>
+      )}
+      <p className="hint">
+        {all?.length === 0
+          ? 'There is no wallet in this browser yet.'
+          : way.state === 'slow'
+            ? 'This takes longer than usual. Some networks block Nym.'
+            : opening
+              ? 'Nym hides your IP address from everyone this page asks. Finding a way through it can take half a minute.'
+              : 'This runs on the BNB and Zcash test networks. No real money moves.'}
+      </p>
     </>
   );
 }

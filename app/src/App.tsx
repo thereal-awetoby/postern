@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Amount } from './Amount';
-import { kept, total, type Book } from './book';
+import { empty, kept, settled, total, type Book } from './book';
 import { Connect } from './Connect';
 import { useGrains } from './crossing';
 import { Dock } from './Dock';
@@ -11,7 +11,8 @@ import { Icon } from './Icon';
 import { Route, Send, Wallets } from './Inside';
 import { load } from './lib/kept';
 import type { Live } from './lib/live';
-import { findTestNetwork, testNetwork } from './lib/network';
+import { DESK } from './lib/network';
+import { apart, DIRECT, known } from './lib/roads';
 import { findWallets, type Found } from './lib/wallets';
 import { dollars, short } from './money';
 import { Activity, GetPaid, Mark, Status } from './Outside';
@@ -21,6 +22,7 @@ import { sample, useSample } from './sample';
 import { inPrivate, inPublic, still, useScene, wait, type Side } from './scene';
 import type { Show } from './source';
 import { useLive } from './useLive';
+import { useWay } from './Way';
 
 const titles: Partial<Record<Side, string>> = {
   activity: 'Activity',
@@ -70,7 +72,7 @@ export function App() {
   const [hours, setHours] = useState(48);
   const [look, setLook] = useState<Look>({ at: 'start' });
   const [note, setNote] = useState<string | null>(null);
-  const [connectable, setConnectable] = useState(!!testNetwork());
+  const way = useWay();
 
   const stage = useRef<HTMLElement>(null);
   const floor = useRef<HTMLCanvasElement>(null);
@@ -140,13 +142,15 @@ export function App() {
 
   /** Goes on with a real wallet. Without `ask` it only does so if the wallet said yes before. */
   const connect = useCallback(
-    async (found: Found, ask = true) => {
+    async (found: Found, ask = true, onYes?: () => void) => {
       try {
         const { start } = await import('./lib/live');
-        const next = await start(found, ask);
+        const next = await start(found, ask, onYes);
         if (!next) return;
-        const known: Book = { ...sample, ...load(next.owner) };
-        const first = (await next.read(known))(known);
+        const memory = load(next.owner);
+        const seen = memory && next.resume(memory);
+        const blank: Book = { ...empty, address: next.owner };
+        const first = seen ?? (await next.read(blank))(blank);
         last.set(found.id);
         entered.current = true;
         setBook(first);
@@ -169,9 +173,8 @@ export function App() {
     setSide('intro');
   }, []);
 
-  useEffect(() => void findTestNetwork().then((at) => setConnectable(!!at)), []);
   useEffect(() => {
-    const id = connectable && last.get();
+    const id = DESK && last.get();
     if (!id) return;
     let tried = false;
     return findWallets((all) => {
@@ -180,7 +183,21 @@ export function App() {
       tried = true;
       void connect(found, false);
     });
-  }, [connectable, connect]);
+  }, [connect]);
+  // A road takes a while to open, so that starts before there is anything to send.
+  useEffect(() => {
+    if (!DIRECT && side === 'connect') void known.open().catch(() => {});
+    if (!DIRECT && live && side === 'send') void apart.open().catch(() => {});
+  }, [live, side]);
+  // An address that was only typed in is forgotten again.
+  useEffect(() => {
+    if (side !== 'send' && side !== 'route') setBook((b) => (settled(b).length === b.wallets.length ? b : { ...b, wallets: settled(b) }));
+  }, [side]);
+  const first = book.wallets[0]?.id ?? '';
+  const chosen = book.wallets.some((w) => w.id === to);
+  useEffect(() => {
+    if (!chosen) setTo(first);
+  }, [chosen, first]);
   // Another account in the wallet is another door.
   useEffect(() => {
     if (!live) return;
@@ -213,6 +230,7 @@ export function App() {
 
   const sent = () => {
     calm();
+    setBook((b) => ({ ...b, wallets: b.wallets.map((w) => (w.id === to ? { ...w, typed: undefined } : w)) }));
     source.send(to, parts);
     setSide('home');
   };
@@ -220,7 +238,11 @@ export function App() {
   const add = (address: string) => {
     const known = book.wallets.find((w) => w.address.toLowerCase() === address.toLowerCase());
     if (known) return known.id;
-    setBook((b) => ({ ...b, wallets: [...b.wallets, { id: address, name: `Wallet ${b.wallets.filter((w) => !w.linked).length + 1}`, address, usd: 0, holds: 'USDT', coming: [], came: [] }] }));
+    setBook((b) => {
+      const wallets = settled(b);
+      return { ...b, wallets: [...wallets, { id: address, name: `Wallet ${wallets.filter((w) => !w.linked).length + 1}`, address, usd: 0, holds: 'USDT', coming: [], came: [], typed: true }] };
+    });
+    source.meet?.(address);
     return address;
   };
   /** Money meant for a wallet goes on only when the owner says so. */
@@ -253,7 +275,7 @@ export function App() {
           </svg>
           {entered.current && !own ? (
             <button className="who" onClick={() => setSide('own')}>
-              <small>{source.name}</small>
+              {live ? <small data-way={way.state}>{way.word}</small> : <small>{source.name}</small>}
               <b>
                 {short(book.address)}
                 <Icon name="down" />
@@ -311,7 +333,7 @@ export function App() {
             <Own
               look={look}
               onLook={setLook}
-              account={entered.current && connectable ? { name: source.name, icon: source.icon, address: book.address, live: !!live } : undefined}
+              account={entered.current && DESK ? { name: source.name, icon: source.icon, address: book.address, live: !!live } : undefined}
               onAccount={live ? leave : () => setSide('connect')}
             />
           )}
@@ -323,7 +345,7 @@ export function App() {
           <canvas ref={floor} />
         </div>
         <Fade on={side === 'intro'} className="welcome-actions">
-          {connectable ? (
+          {DESK ? (
             <>
               <button className="button gold" onClick={() => setSide('connect')}>
                 Connect a wallet

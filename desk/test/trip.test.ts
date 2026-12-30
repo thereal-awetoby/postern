@@ -70,7 +70,7 @@ const round = async () => {
   await events.read();
   await mover.round();
 };
-const history = async (who: Address) => Array.fromAsync(historyOf(client, at.postern, who, (await rulesOf(client, at.postern, who)).last));
+const history = async (who: Address) => (await Array.fromAsync(historyOf(client, at.postern, who, (await rulesOf(client, at.postern, who)).last))).flatMap((h) => h.events);
 
 before(async () => {
   if (skip) return;
@@ -86,7 +86,7 @@ before(async () => {
   at = (await findContracts(client, keys, ''))!;
   assert.deepEqual(await findContracts(client, keys, at.network), at);
   assert.equal(await findContracts(client, keysFrom('another desk with a secret of its own'), at.network), null);
-  const { gasUsed } = await client.getTransactionReceipt({ hash: (await client.getBlock({ blockNumber: at.since })).transactions[0] });
+  const { gasUsed } = await client.getTransactionReceipt({ hash: (await client.getBlock({ blockNumber: BigInt(at.since) })).transactions[0] });
   assert.ok(gasUsed < DEPLOYING && DEPLOYING < 16_777_216n, 'one transaction can not use more');
 
   await stock(client, sender, at);
@@ -268,7 +268,7 @@ test('everyone who is waiting is paid in one Zcash transaction, and one that fai
 });
 
 test('a site can ask where the contracts are', { skip }, async () => {
-  assert.deepEqual(await (await fetch(`${service}/network`)).json(), { testNetwork: at.network });
+  assert.deepEqual(await (await fetch(`${service}/network`)).json(), at);
 });
 
 test('a new wallet gets gas once', { skip }, async () => {

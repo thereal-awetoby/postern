@@ -17,13 +17,13 @@ export class Events {
   constructor(client: PublicClient, at: Deployment) {
     this.client = client;
     this.at = at;
-    this.next = at.since;
+    this.next = BigInt(at.since);
   }
 
   async read() {
     const latest = await this.client.getBlockNumber({ cacheTime: 0 });
     if (latest < this.next) return;
-    const from = this.next - OVERLAP > this.at.since ? this.next - OVERLAP : this.at.since;
+    const from = this.next - OVERLAP > this.at.since ? this.next - OVERLAP : BigInt(this.at.since);
     const logs = await eventsBetween(from, latest, (fromBlock, toBlock) => this.client.getLogs({ address: this.at.postern, fromBlock, toBlock }));
     for (const { eventName, args, transactionHash } of parseEventLogs({ abi: posternAbi, logs })) {
       if (eventName === 'Opened') this.doors.set(args.owner, args.zcashAddress);

@@ -2,9 +2,11 @@ import { isAddress } from 'viem';
 import { Badge, Row } from './Controls';
 import { Figure } from './Figure';
 import type { Exposed } from './lib/bnb';
+import { DIRECT, known } from './lib/roads';
 import { dollars, short } from './money';
 import { Paste } from './Paste';
 import { Token } from './Token';
+import { useWay, Way } from './Way';
 
 export type Look = { at: 'start' } | { at: 'reading' | 'failed'; address: string } | { at: 'read'; found: Exposed };
 
@@ -19,6 +21,7 @@ interface Props {
 
 /** Reads a real address from BNB Chain and shows what it gives away. */
 export function Own({ look, onLook, account, onAccount }: Props) {
+  const way = useWay();
   const read = async (address: string) => {
     if (!isAddress(address)) return;
     onLook({ at: 'reading', address });
@@ -46,6 +49,7 @@ export function Own({ look, onLook, account, onAccount }: Props) {
           />
         </div>
       )}
+      {(DIRECT || known.state !== 'closed') && <Way />}
       <div className="card">
         <Paste
           label="A BNB address"
@@ -56,7 +60,7 @@ export function Own({ look, onLook, account, onAccount }: Props) {
         />
       </div>
       {look.at === 'start' && <p className="hint">See what your own address gives away. This reads BNB Chain, and nothing is stored.</p>}
-      {look.at === 'reading' && <p className="hint">Reading {short(look.address)} from BNB Chain</p>}
+      {look.at === 'reading' && <p className="hint">{way.state === 'opening' || way.state === 'slow' ? 'Connecting through Nym first. That can take half a minute.' : `Reading ${short(look.address)} from BNB Chain`}</p>}
       {look.at === 'failed' && (
         <p className="hint">
           BNB Chain did not answer.

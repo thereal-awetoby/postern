@@ -72,7 +72,7 @@ export function desk({ client, sender, keys, page, price = zecPrice }: Setup) {
     const balance = (address: Address) => client.getBalance({ address });
     routes = {
       /** Where the contracts are, for a site that was not told. */
-      'GET /network': async () => ({ testNetwork: at.network }),
+      'GET /network': async () => at,
 
       'GET /v0/tokens': async () => [
         ...at.dollars.map((d) => ({ assetId: d.id, decimals: 18, blockchain: 'bsc', symbol: d.name, price: 1, contractAddress: d.address })),
