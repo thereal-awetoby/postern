@@ -1,19 +1,27 @@
 import { createPublicClient, defineChain, fallback, getContract, http, isAddressEqual, parseAbi, parseEventLogs, type Address, type PublicClient } from 'viem';
+import { TEST_NODES } from './hosts.ts';
 
 export const bscTestnet = defineChain({
   id: 97,
   name: 'BNB Smart Chain Testnet',
   nativeCurrency: { name: 'BNB', symbol: 'tBNB', decimals: 18 },
-  rpcUrls: { default: { http: ['https://bsc-testnet-rpc.publicnode.com', 'https://bsc-testnet.drpc.org'] } },
+  rpcUrls: { default: { http: TEST_NODES } },
   blockExplorers: { default: { name: 'BscScan', url: 'https://testnet.bscscan.com' } },
   contracts: { multicall3: { address: '0xca11bde05977b3631167028862be2a173976ca11' } },
 });
 
-/** Nodes of someone else. Only these are asked about the owner's other wallets, so no node sees both. */
-export const OTHER_NODES = ['https://data-seed-prebsc-1-s1.bnbchain.org:8545', 'https://data-seed-prebsc-2-s1.bnbchain.org:8545'];
+/**
+ * Asks the nodes in this order. `fetchFn` is the way out for the requests, if it is not the usual one.
+ * Through Nym every try takes a while, so a node that fails is not asked twice before the next one.
+ */
+export const through = (urls: string[], fetchFn?: typeof fetch) =>
+  fallback(
+    urls.map((url) => http(url, fetchFn && { fetchFn, timeout: 45_000, retryCount: 0 })),
+    fetchFn && { retryCount: 1 },
+  );
 
-export const connect = (urls: readonly string[] = bscTestnet.rpcUrls.default.http) =>
-  createPublicClient({ chain: bscTestnet, batch: { multicall: { batchSize: 16_384 } }, transport: fallback(urls.map((url) => http(url))) }) as PublicClient;
+export const connect = (urls = TEST_NODES, fetchFn?: typeof fetch) =>
+  createPublicClient({ chain: bscTestnet, batch: { multicall: { batchSize: 16_384 } }, transport: through(urls, fetchFn) }) as PublicClient;
 
 export const posternAbi = parseAbi([
   'struct Quote { address owner; address token; address depositAddress; uint256 amountIn; uint256 minAmountIn; uint256 amountOut; uint256 minAmountOut; uint256 refundFee; uint256 withdrawFee; uint256 slippage; uint256 timeEstimate; uint256 waitMs; string swapType; string referral; string recipient; string amountInFormatted; string amountInUsd; string amountOutFormatted; string amountOutUsd; string deadline; string timeWhenInactive; string timestamp; bytes32 r; bytes32 s; }',
@@ -65,15 +73,19 @@ export const networkAbi = parseAbi([
   'function pay(address dollar, address to, uint256 value, bytes32 what)',
 ]);
 
+/** Where everything is. It never changes, so it can be written down. */
 export interface Deployment {
   /** the one that deployed the others */
   network: Address;
   /** takes quotes from our test desk */
   postern: Address;
+  /** checks the signatures under those quotes */
+  near: Address;
   /** has the settings of BNB Chain, for checking quotes from NEAR's live service */
   live: Address;
   dollars: { name: 'USDT' | 'USDC'; address: Address; id: string }[];
-  since: bigint;
+  /** the block all of it was deployed in */
+  since: number;
 }
 
 /** Everything about the test network hangs off one contract. */
@@ -83,14 +95,21 @@ export async function deployment(client: PublicClient, address: Address): Promis
   return {
     network: address,
     postern,
+    near: await client.readContract({ address: postern, abi: posternAbi, functionName: 'near' }),
     live,
     dollars: [
       { name: 'USDT', address: usdt, id: 'testnet:usdt' },
       { name: 'USDC', address: usdc, id: 'testnet:usdc' },
     ],
-    since,
+    since: Number(since),
   };
 }
+
+const chainAbi = parseAbi(['function getBlockNumber() view returns (uint256)', 'function getEthBalance(address owner) view returns (uint256)']);
+const chain = { address: bscTestnet.contracts.multicall3.address, abi: chainAbi } as const;
+/** The latest block and an address's BNB, asked in a way that goes along with other questions in one request. */
+export const blockNow = (client: PublicClient) => client.readContract({ ...chain, functionName: 'getBlockNumber' });
+export const bnbOf = (client: PublicClient, owner: Address) => client.readContract({ ...chain, functionName: 'getEthBalance', args: [owner] });
 
 /** What the owner of an address has set, and how much of today's limit is used. */
 export async function rulesOf(client: PublicClient, postern: Address, owner: Address) {
@@ -100,32 +119,38 @@ export async function rulesOf(client: PublicClient, postern: Address, owner: Add
 }
 
 /**
- * An owner's events, newest first. Each one names the block of the one before it, so this asks for
- * single blocks and never has to search.
+ * An owner's events, newest first, a block at a time. Each event names the block of the one before
+ * it, so this never has to search. `before` is where the older ones go on, or 0.
  */
 export async function* historyOf(client: PublicClient, postern: Address, owner: Address, last: bigint) {
   for (let block = last; block > 0n; ) {
     const logs = await client.getLogs({ address: postern, fromBlock: block, toBlock: block });
     const events = parseEventLogs({ abi: posternAbi, logs }).filter((e) => isAddressEqual(e.args.owner, owner));
     if (!events.length) throw new Error(`no events in block ${block}`);
-    yield* events.toReversed();
     block = events[0].args.previous;
+    yield { events: events.toReversed(), before: block };
   }
 }
 
-/** Reads events a stretch of blocks at a time. A node that refuses a long stretch is asked for half. */
+/** The most blocks a node answers for at once. */
+export const STRETCH = 10_000n;
+
+/** Reads events in stretches, a few at a time. A node that refuses a stretch is asked for its halves. */
 export async function eventsBetween<T>(from: bigint, to: bigint, read: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>) {
-  const found: T[] = [];
-  let stretch = 50_000n;
-  for (let at = from; at <= to; ) {
-    const end = at + stretch - 1n < to ? at + stretch - 1n : to;
+  const part = async (a: bigint, b: bigint): Promise<T[]> => {
     try {
-      found.push(...(await read(at, end)));
-      at = end + 1n;
+      return await read(a, b);
     } catch (error) {
-      if (stretch <= 500n) throw error;
-      stretch /= 2n;
+      if (b - a < STRETCH / 5n) throw error;
+      const half = (a + b) / 2n;
+      return [...(await part(a, half)), ...(await part(half + 1n, b))];
     }
+  };
+  const found: T[] = [];
+  for (let at = from; at <= to; ) {
+    const some: Promise<T[]>[] = [];
+    for (; at <= to && some.length < 4; at += STRETCH) some.push(part(at, at + STRETCH - 1n < to ? at + STRETCH - 1n : to));
+    found.push(...(await Promise.all(some)).flat());
   }
   return found;
 }

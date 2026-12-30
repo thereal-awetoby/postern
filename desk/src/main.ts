@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createWalletClient, fallback, formatEther, http } from 'viem';
-import pinned from '../../app/src/network.json' with { type: 'json' };
-import { bscTestnet, connect, OTHER_NODES } from '../../app/src/lib/testnet.ts';
+import written from '../../app/src/network.json' with { type: 'json' };
+import { OTHER_NODES, TEST_NODES } from '../../app/src/lib/hosts.ts';
+import { bscTestnet, connect, type Deployment } from '../../app/src/lib/testnet.ts';
 import { DEPLOYING, deployContracts, findContracts, stock } from './contract.ts';
 import { desk } from './desk.ts';
 import { Events } from './events.ts';
@@ -52,7 +53,7 @@ async function insist<T>(what: string, attempt: () => Promise<T>): Promise<T> {
 }
 
 const keys = keysFrom(DESK_SECRET);
-const urls = RPC ? [RPC] : [...bscTestnet.rpcUrls.default.http, ...OTHER_NODES];
+const urls = RPC ? [RPC] : [...TEST_NODES, ...OTHER_NODES];
 const client = connect(urls);
 const wallet = createWalletClient({ account: keys.bnb, chain: bscTestnet, transport: fallback(urls.map((url) => http(url))) });
 const sender = from(client, wallet);
@@ -66,7 +67,7 @@ let zec = 'still reading the chain';
 /** For whoever runs the desk. */
 const page = async () => `Postern test desk
 
-Contracts on BNB testnet
+Contracts on BNB testnet, as app/src/network.json takes them
   ${contracts}
 
 Its address on BNB testnet, and the test BNB there
@@ -87,7 +88,7 @@ server.listen(Number(PORT), () => say(`the desk is on port ${PORT}`));
 const zcashReady = insist('Zcash testnet', () => zcash.start()).then(() => say(`it takes ZEC at ${zcash.address}`));
 
 const at = await insist('BNB testnet', async () => {
-  const found = await findContracts(client, keys, pinned.testNetwork);
+  const found = await findContracts(client, keys, (written.contracts as Deployment | null)?.network ?? '');
   if (found) return found;
   const needs = DEPLOYING * 2n * (await client.getGasPrice()) + RESERVE;
   if ((await client.getBalance({ address: sender.address })) < needs) {
@@ -98,7 +99,7 @@ const at = await insist('BNB testnet', async () => {
   await deployContracts(client, wallet, keys);
   throw new Error('waiting for the contracts to show up');
 });
-contracts = at.network === pinned.testNetwork ? at.network : `${at.network}, to write down in app/src/network.json`;
+contracts = JSON.stringify(at, null, 2).replaceAll('\n', '\n  ');
 say(`the contracts are at ${at.network}`);
 await insist('BNB testnet', () => stock(client, sender, at));
 

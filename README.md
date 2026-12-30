@@ -46,14 +46,33 @@ To use another Zcash wallet, the owner opens the door again with its address.
 - A unified Zcash address can have a public address bundled in with it. The site writes it again with only the shielded part, and refuses it if there is no shielded part NEAR pays.
 - Payouts are cut into round parts at uneven times. An odd remainder under $10 stays behind.
 - Parts for one wallet keep an hour away from parts for another.
-- The site says so when a payout is close to a payment that came in, and refuses to send anything back to the known address.
-- The nodes that are asked about the known address are not the ones that are asked about the new wallets.
+- The site says so when a payout is close to a payment that came in, and when the wallet it goes to has paid the known address or was used before.
+- It refuses to send anything back to the known address.
+
+## Who sees the requests
+
+Shielded ZEC breaks the link on chain. But a node, or NEAR, that gets a question about the old address and one about a new wallet from the same IP address can put the two together. So every request of the site goes through [Nym's mixnet](https://nym.com), on two routes:
+
+| | Route 1 | Route 2 |
+|---|---|---|
+| Asks about | the known address, and money on the way in | the new wallets, and money on the way back |
+| BNB Chain nodes | PublicNode, Sentio | BNB Chain, dRPC |
+
+- Each route is a Nym client of its own in a hidden frame, with its own gateway and its own exit. The second is only used once it is known to come out somewhere else than the first.
+- The page cannot connect to anything. Its Content Security Policy has no `connect-src`, so a request that forgets about Nym is stopped by the browser. Only the hidden frames can reach out, to Nym's list of nodes and over `wss` to a gateway.
+- If Nym cannot be reached, nothing is sent. Whoever wants to go on anyway gets `direct.html`, which is the same site without Nym and says so all the time.
+- Route 2 asks at times of its own, so that the times do not tie it to route 1.
+
+`report.html` lists every request of the site and tests this in the visitor's own browser: which IP addresses an echo service sees, whether both belong to exits in Nym's list, what happens to a request that tries to go around Nym, and how long it all takes. The result can be copied as text.
+
+What Nym does not cover: the connection of the wallet app, links to block explorers, and loading the site itself. On phones the site leaves out most of the packets Nym sends when there is nothing to say, because they add up to about 7 MB a minute.
 
 ## Limits
 
 - There is no admin. The token list, the sanctions list and NEAR's signing key are fixed when the contract is deployed. If NEAR changes its key, moves stop and a new deployment is needed.
 - A stolen NEAR key could take the daily cap from an open door each UTC day until its owner closes it.
 - NEAR sees the addresses and amounts of every quote it signs, and it can refuse one.
+- The site remembers the owner's wallets in the browser it runs in, and nowhere else. Whoever can use that browser can see them.
 - The door's Zcash address is public. It should not be used for another door or as a refund address.
 - Listed tokens other than BNB must be dollar stablecoins with 18 decimals, because one daily cap covers them all.
 

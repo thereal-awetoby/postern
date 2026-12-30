@@ -1,19 +1,21 @@
-import { createClient, defineChain, fallback, formatUnits, http, parseAbi, type Address } from 'viem';
+import { createClient, defineChain, formatUnits, parseAbi, type Address } from 'viem';
 import { getBalance, getTransactionCount, readContract } from 'viem/actions';
+import { LIVE_NODES } from './hosts.ts';
+import { known } from './roads';
+import { through } from './testnet.ts';
 
-const rpc = ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'];
 const bsc = defineChain({
   id: 56,
   name: 'BNB Smart Chain',
   nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 },
-  rpcUrls: { default: { http: rpc } },
+  rpcUrls: { default: { http: LIVE_NODES } },
   contracts: { multicall3: { address: '0xca11bde05977b3631167028862be2a173976ca11' } },
 });
 
 const client = createClient({
   chain: bsc,
   batch: { multicall: true },
-  transport: fallback(rpc.map((url) => http(url))),
+  transport: through(LIVE_NODES, known.fetch),
 });
 
 const abi = parseAbi(['function balanceOf(address) view returns (uint256)', 'function latestAnswer() view returns (int256)']);

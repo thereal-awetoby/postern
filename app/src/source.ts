@@ -34,6 +34,8 @@ export interface Source {
   /** Lets one payment through by hand. */
   pass: (id: string) => void;
   rule: (change: Partial<Rules>) => void;
+  /** Finds out whether a wallet that was just added has a past. */
+  meet?: (address: string) => void;
   /** Plans these parts for a wallet, and sends the ones that are due. */
   send: (wallet: string, parts: Part[]) => void;
   /** Sends one part whose time has come, or takes one off the plan. */

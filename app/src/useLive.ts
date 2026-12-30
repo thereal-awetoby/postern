@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import type { Address } from 'viem';
 import { total, type Book, type Rules } from './book';
 import { save } from './lib/kept';
 import type { Live, Task } from './lib/live';
 import { hasNoir } from './lib/noir';
+import { DIRECT } from './lib/roads';
 import type { Part } from './plan';
 import type { Show, Source } from './source';
 
-const EVERY = 2500;
+/** Through Nym an answer takes a second or two. */
+const EVERY = DIRECT ? 2500 : 4000;
 
 /** A real wallet on the test networks. The page follows the chain, and every change is signed. */
 export function useLive(live: Live | null, book: Book, now: RefObject<Book>, show: Show, tell: (text: string) => void): Source {
@@ -37,10 +40,9 @@ export function useLive(live: Live | null, book: Book, now: RefObject<Book>, sho
     };
   }, [live, now, show]);
 
-  const { wallets, route, waiting } = book;
   useEffect(() => {
-    if (live && book.address === live.owner) save(live.owner, { wallets, route, waiting });
-  }, [live, book.address, wallets, route, waiting]);
+    if (live && book.address === live.owner) save(live.owner, live.keep(book));
+  }, [live, book]);
 
   // The payment that was asked for is here, or it is not coming.
   const newest = book.payments[0]?.id;
@@ -107,6 +109,10 @@ export function useLive(live: Live | null, book: Book, now: RefObject<Book>, sho
       if (change.open === false) void act((l) => l.close(setTask));
       else if (change.open) void sign();
       else rule(change);
+    },
+    meet: async (address) => {
+      const used = await live?.usedBefore(address as Address).catch(() => undefined);
+      if (used !== undefined) void show((b) => ({ ...b, wallets: b.wallets.map((w) => (w.address === address ? { ...w, used } : w)) }));
     },
     send: async (id, parts) => {
       const planned = parts.map((p) => ({ ...p, id: crypto.randomUUID() }));

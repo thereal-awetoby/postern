@@ -3,7 +3,7 @@ import type { Rules } from './book';
 import { faultOfZcash } from './check';
 import { Badge, Pick, Row, Switch } from './Controls';
 import { Icon } from './Icon';
-import { testNetwork } from './lib/network';
+import { DESK } from './lib/network';
 import type { Checked } from './lib/proof';
 import { short } from './money';
 import { Paste } from './Paste';
@@ -128,14 +128,14 @@ export function DoorRules({ rules, used, signing, onSign, onDoor }: Props) {
           />
         </li>
         {signing && !open ? null : zcash}
-        {testNetwork() && open && (
+        {DESK && open && (
           <li>
             <Signer test={!!signing} />
           </li>
         )}
       </ul>
       {signing && (!open || signing.changed) && (
-        <button className="button gold sign" disabled={!to} data-busy={busy || undefined} style={{ '--done': busy ? (signing.task!.at + 0.5) / signing.task!.of : 0 } as React.CSSProperties} onClick={onSign}>
+        <button className="button gold sign" disabled={!to} data-busy={busy || undefined} style={{ '--done': busy ? Math.min(1, (signing.task!.at + 0.5) / signing.task!.of) : 0 } as React.CSSProperties} onClick={onSign}>
           <span>{signing.task?.word ?? (open ? 'Save these rules' : 'Open the door')}</span>
         </button>
       )}
