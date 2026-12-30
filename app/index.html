@@ -3,14 +3,261 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Postern</title>
-    <meta name="description" content="Postern moves money out of a BNB address people know and into wallets they don't." />
-    <meta name="theme-color" content="#fcfbfa" />
+    <title>Postern: private money for a public address</title>
+    <meta name="description" content="Keep getting paid on the BNB address people know. Postern moves the money through shielded ZEC into wallets with no direct link back on chain." />
+    <meta name="theme-color" content="#d3d2d0" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="stylesheet" href="/src/landing/landing.css" />
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <header class="top">
+      <a class="brand" href="#top">
+        <svg viewBox="0 0 42 42" aria-hidden="true">
+          <defs>
+            <linearGradient id="tile" x1="0" y1="0" x2=".5" y2="1">
+              <stop stop-color="#323136" />
+              <stop offset="1" stop-color="#111113" />
+            </linearGradient>
+            <linearGradient id="lamp" x1="0" y1="1" x2="0" y2="0">
+              <stop stop-color="#fff0c4" />
+              <stop offset=".5" stop-color="#ffbe3d" />
+              <stop offset="1" stop-color="#ea8d06" />
+            </linearGradient>
+          </defs>
+          <rect width="42" height="42" rx="14" fill="url(#tile)" />
+          <path fill="url(#lamp)" d="M11 42V23a10 10 0 0 1 20 0v19z" />
+        </svg>
+        Postern
+      </a>
+      <nav aria-label="On this page">
+        <a href="#away">What gives you away</a>
+        <a href="#touch">Who can touch it</a>
+        <a href="#check">Check it yourself</a>
+      </nav>
+      <a class="open small" href="app.html">Open Postern</a>
+    </header>
+
+    <main id="top">
+      <section class="walk" aria-label="What Postern does">
+        <div class="view">
+          <canvas class="wall" aria-hidden="true"></canvas>
+          <div class="painted">
+            <h1>Private money for a public address</h1>
+            <p>People keep paying the BNB address they know. Postern moves the money through shielded ZEC into wallets with no direct link back on chain.</p>
+            <a class="open" href="app.html">Open Postern</a>
+            <small>On the BNB and Zcash test networks</small>
+          </div>
+          <div class="coins" aria-hidden="true"></div>
+          <p class="says">Someone pays the address they already know.</p>
+          <p class="says">A contract on BNB Chain looks at where the money may go. That is one Zcash address, the one you signed.</p>
+          <p class="says">On the way in, NEAR swaps it for ZEC.</p>
+        </div>
+      </section>
+
+      <section class="inside">
+        <canvas class="beam" aria-hidden="true"></canvas>
+        <div class="held">
+          <p class="label">Private balance</p>
+          <p class="sum"><span class="sr">$3,479.90</span><span aria-hidden="true"></span></p>
+          <div class="sides" role="group" aria-label="Who is looking">
+            <button aria-pressed="true">You</button>
+            <button aria-pressed="false">A stranger</button>
+          </div>
+        </div>
+        <div class="tells">
+          <h2>In here it is shielded ZEC</h2>
+          <p>NEAR swaps the dollars, and the ZEC lands in your own Zcash wallet. Zcash hides how much is there and who holds it. Postern never has it.</p>
+        </div>
+        <div class="tells">
+          <h2>It comes out in other wallets</h2>
+          <p>You pick the wallet and the amount. The same sum a minute later would give you away, so Postern cuts it into round parts and lets time go by in between.</p>
+        </div>
+      </section>
+
+      <section class="find" id="find">
+        <h2>Try to find it</h2>
+        <div class="case">
+          <p class="went"><img src="/src/tokens/usdt.svg" alt="" /><b>1,450 USDT</b> went in on Monday at 14:02</p>
+          <p>In the day after, these payouts reached wallets on BNB Chain. <b>Four of them</b> are that money. Pick the four.</p>
+        </div>
+        <ul class="payouts"></ul>
+        <p class="verdict" role="status"></p>
+        <div class="again">
+          <button class="open" disabled>Show me</button>
+          <button class="plain">What if it came straight back?</button>
+        </div>
+        <p class="fine">The other payouts are made up. The four parts come out of the same code that plans them in the app.</p>
+      </section>
+
+      <section class="away" id="away">
+        <h2>What gives you away, and what Postern does about it</h2>
+        <dl>
+          <div>
+            <dt>The same amount comes out</dt>
+            <dd>Payouts are round and cut into parts. An odd rest under $10 stays behind.</dd>
+            <dd class="cut" aria-hidden="true">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                <path d="M0 21H34C56 21 56 6 78 6H100V30H78C56 30 56 45 34 45H0z" />
+                <path d="M0 45H34C56 45 56 41 78 41H100V57H78C56 57 56 61 34 61H0z" />
+                <path d="M0 61H34C56 61 56 67 78 67H100V83H78C56 83 56 77 34 77H0z" />
+                <path d="M0 77H34C56 77 56 92 78 92H100V93.2H78C56 93.2 56 78.2 34 78.2H0z" />
+              </svg>
+              <b><img src="/src/tokens/usdt.svg" alt="" />1,450</b>
+              <ul>
+                <li><img src="/src/tokens/usdt.svg" alt="" />600</li>
+                <li><img src="/src/tokens/usdt.svg" alt="" />400</li>
+                <li><img src="/src/tokens/usdt.svg" alt="" />400</li>
+                <li><img src="/src/tokens/usdt.svg" alt="" />30</li>
+              </ul>
+            </dd>
+          </div>
+          <div>
+            <dt>It comes out right after</dt>
+            <dd>You can spread it over three days. The parts leave at uneven times, and stay an hour away from parts for your other wallets.</dd>
+            <dd class="days" aria-hidden="true">
+              <div><img src="/src/tokens/usdt.svg" alt="" /><img src="/src/tokens/usdt.svg" alt="" /><img src="/src/tokens/usdt.svg" alt="" /><img src="/src/tokens/usdt.svg" alt="" /><img src="/src/tokens/usdt.svg" alt="" /></div>
+              <ul>
+                <li>Mon</li>
+                <li>Tue</li>
+                <li>Wed</li>
+                <li>Thu</li>
+              </ul>
+            </dd>
+          </div>
+          <div>
+            <dt>Both sides are asked about from one place</dt>
+            <dd>Every request goes through Nym on two routes, one for the old address and one for the new wallets. Each comes out somewhere else.</dd>
+            <dd class="ways" aria-hidden="true">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                <path d="M0 50C30 50 30 26 60 26H100" />
+                <path d="M0 50C30 50 30 74 60 74H100" />
+              </svg>
+              <b><img src="/icon.svg" alt="" /></b>
+              <ul>
+                <li><img src="/src/partners/nym.svg" alt="" /><b>198.51.100.7</b><span>asks about your address</span></li>
+                <li><img src="/src/partners/nym.svg" alt="" /><b>203.0.113.42</b><span>asks about your wallets</span></li>
+              </ul>
+            </dd>
+          </div>
+          <div>
+            <dt>A refund address that was seen before</dt>
+            <dd>NEAR shows where a refund would go. Postern takes a Zcash address nobody has seen yet, one for every wallet you pay.</dd>
+            <dd class="pair" aria-hidden="true">
+              <p><img src="/src/tokens/zec.svg" alt="" /><b>u1k2x…9fqd</b><span>on your door</span></p>
+              <p><img src="/src/tokens/zec.svg" alt="" /><b>u1w8m…27ta</b><span>new for this wallet</span></p>
+            </dd>
+          </div>
+          <div>
+            <dt>A wallet with a past</dt>
+            <dd>Postern says so when a wallet was used before, or has paid the address people know, and will not send back to that address at all.</dd>
+            <dd class="pair" aria-hidden="true">
+              <p><img src="/src/tokens/bnb.svg" alt="" /><b>0x51c4…e08b</b><span>used 14 times</span></p>
+              <p><img src="/src/tokens/bnb.svg" alt="" /><b>0x9d27…a471</b><span>never used</span></p>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="touch" id="touch">
+        <h2>Who can touch the money</h2>
+        <ul>
+          <li>
+            <svg class="arch" data-open=".5" viewBox="-74 -128 148 136" aria-hidden="true"></svg>
+            <h3>You</h3>
+            <p>You open and shut the door, set its limits, and spend what is behind it.</p>
+          </li>
+          <li>
+            <svg class="arch" data-open=".24" viewBox="-74 -128 148 136" aria-hidden="true"></svg>
+            <h3>The contract</h3>
+            <p>It moves USDT and USDC out of your address, up to your daily limit, and only into a swap that NEAR signed for your Zcash address.</p>
+          </li>
+          <li>
+            <svg class="arch" data-open="0" viewBox="-74 -128 148 136" aria-hidden="true"></svg>
+            <h3>Whoever starts a move</h3>
+            <p>They cannot change where it goes. The contract writes the quote out again itself and checks NEAR’s signature on it.</p>
+          </li>
+          <li>
+            <svg class="arch" viewBox="-74 -128 148 136" aria-hidden="true"></svg>
+            <h3>Us</h3>
+            <p>There is no door for us. The contract has no admin, and nobody can change it.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="show">
+        <div>
+          <h2>Show it to one person</h2>
+          <p>A bank may ask where the money in a new wallet came from. Postern makes a file for that one reader, and you sign it with both addresses. It has the payments that went in and what came back, and nothing about your balance or your other wallets.</p>
+          <p>They open it in their browser, which asks BNB Chain whether it is true.</p>
+          <a class="plain" href="proof.html">Check a proof</a>
+        </div>
+        <ul aria-label="What the reader sees">
+          <li><h3>For First Bank</h3><b>It is true</b></li>
+          <li><svg viewBox="0 0 24 24"><path d="m5.500 12.500 4.300 4.300 8.700-9.300" /></svg><b>0x5290…9EE7 signed this</b><span>The address that people pay</span></li>
+          <li><svg viewBox="0 0 24 24"><path d="m5.500 12.500 4.300 4.300 8.700-9.300" /></svg><b>0x9C04…41Fa signed this</b><span>The wallet the money came back to</span></li>
+          <li><svg viewBox="0 0 24 24"><path d="m5.500 12.500 4.300 4.300 8.700-9.300" /></svg><b>1,450 USDT went into Zcash</b><span>Postern’s contract moved it, on Monday</span></li>
+          <li><svg viewBox="0 0 24 24"><path d="m5.500 12.500 4.300 4.300 8.700-9.300" /></svg><b>1,430 USDT came back</b><span>NEAR signed four payouts, and the money arrived</span></li>
+        </ul>
+      </section>
+
+      <section class="check" id="check">
+        <h2>Check it yourself</h2>
+        <ul>
+          <li>
+            <a href="proof.html?ours">
+              <b>Follow a test trip</b>
+              <span>Our own wallet makes one a day. See all of it, on both chains.</span>
+            </a>
+          </li>
+          <li>
+            <a href="app.html?look">
+              <b>Look up a BNB address</b>
+              <span>What it holds and gives away, read from BNB Chain right now.</span>
+            </a>
+          </li>
+          <li>
+            <a href="report.html">
+              <b>Run the routing report</b>
+              <span>Which IP addresses others see, tested in your own browser.</span>
+            </a>
+          </li>
+          <li>
+            <a href="https://github.com/thereal-awetoby/postern" target="_blank" rel="noreferrer">
+              <b>Read the code</b>
+              <span>The contract is one file. Its own tests check a signature that NEAR made.</span>
+            </a>
+          </li>
+        </ul>
+        <div class="not">
+          <h3>What it does not do yet</h3>
+          <ul>
+            <li>It runs on test networks, and no real money moves. NEAR has no test network for swaps, so a small server of ours plays its part there.</li>
+            <li>Nobody outside the project has audited it.</li>
+            <li>NEAR sees the addresses and amounts of every swap it signs, and it can refuse one.</li>
+            <li>Your wallets use their own connection. Only what this site asks goes through Nym.</li>
+            <li>The fewer people take this way, the easier a payout is to match. Larger sums need more time.</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="end">
+      <canvas class="wall" aria-hidden="true"></canvas>
+      <div>
+        <h2>Try it with test money</h2>
+        <p>You need Noir Wallet in Chrome, and a BNB wallet such as MetaMask or Rabby. The test coins are free.</p>
+        <a class="open" href="app.html">Open Postern</a>
+      </div>
+      <ul aria-label="Built on">
+        <li><img src="/src/tokens/bnb.svg" alt="" />BNB Chain</li>
+        <li><img src="/src/tokens/zec.svg" alt="" />Zcash</li>
+        <li><img src="/src/wallets/noir.png" alt="" />Noir Wallet</li>
+        <li><img src="/src/partners/near.svg" alt="" />NEAR Intents</li>
+        <li><img src="/src/partners/nym.svg" alt="" />Nym</li>
+      </ul>
+    </footer>
+    <canvas class="grains" aria-hidden="true"></canvas>
+    <script type="module" src="/src/landing/main.ts"></script>
   </body>
 </html>

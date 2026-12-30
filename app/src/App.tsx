@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Amount } from './Amount';
 import { empty, kept, settled, total, type Book } from './book';
+import type { Reuse } from './check';
 import { Connect } from './Connect';
 import { useGrains } from './crossing';
 import { Dock } from './Dock';
@@ -9,14 +10,15 @@ import { DoorRules } from './DoorRules';
 import { Figure } from './Figure';
 import { Icon } from './Icon';
 import { Route, Send, Wallets } from './Inside';
-import { load } from './lib/kept';
+import { inFront, load } from './lib/kept';
 import type { Live } from './lib/live';
 import { DESK } from './lib/network';
 import { apart, DIRECT, known } from './lib/roads';
-import { findWallets, type Found } from './lib/wallets';
+import { findWallets, PICKED, type Found } from './lib/wallets';
 import { dollars, short } from './money';
 import { Activity, GetPaid, Mark, Status } from './Outside';
 import { Own, type Look } from './Own';
+import { Prove } from './Prove';
 import { cost, most, plan } from './plan';
 import { sample, useSample } from './sample';
 import { inPrivate, inPublic, still, useScene, wait, type Side } from './scene';
@@ -31,6 +33,7 @@ const titles: Partial<Record<Side, string>> = {
   own: 'Look up an address',
   send: 'Send',
   route: 'New money goes to',
+  prove: 'Prove where it came from',
   connect: 'Connect a wallet',
 };
 
@@ -54,6 +57,12 @@ const last = {
   },
 };
 
+/** A phone sent this page to the wallet that was picked in its list. */
+const picked = !!DESK && location.search === PICKED && !last.get();
+/** The landing page has a link to the look-up. */
+const start: Side = picked ? 'connect' : location.search === '?look' ? 'own' : 'intro';
+if (location.search) history.replaceState(null, '', location.pathname);
+
 /** A block that fades with the state of the page. When it is off it is out of reach too. */
 const Fade = ({ on, children, ...rest }: { on: boolean } & ComponentProps<'div'>) => (
   <div {...rest} data-off={!on || undefined}>
@@ -64,13 +73,14 @@ const Fade = ({ on, children, ...rest }: { on: boolean } & ComponentProps<'div'>
 export function App() {
   const [book, setBook] = useState<Book>(sample);
   const [live, setLive] = useState<Live | null>(null);
-  const [side, setSide] = useState<Side>('intro');
+  const [side, setSide] = useState<Side>(start);
   const [stranger, setStranger] = useState(false);
   const [passing, setPassing] = useState<string | null>(null);
   const [amount, setAmount] = useState('300');
   const [to, setTo] = useState('savings');
   const [hours, setHours] = useState(48);
   const [look, setLook] = useState<Look>({ at: 'start' });
+  const [reuse, setReuse] = useState<Reuse>(null);
   const [note, setNote] = useState<string | null>(null);
   const way = useWay();
 
@@ -144,8 +154,8 @@ export function App() {
   const connect = useCallback(
     async (found: Found, ask = true, onYes?: () => void) => {
       try {
-        const { start } = await import('./lib/live');
-        const next = await start(found, ask, onYes);
+        const live = await import('./lib/live');
+        const next = await live.start(found, ask, onYes);
         if (!next) return;
         const memory = load(next.owner);
         const seen = memory && next.resume(memory);
@@ -189,6 +199,21 @@ export function App() {
     if (!DIRECT && side === 'connect') void known.open().catch(() => {});
     if (!DIRECT && live && side === 'send') void apart.open().catch(() => {});
   }, [live, side]);
+  // Before a payout, Noir's address must not have been seen next to anything else of the owner's.
+  useEffect(() => {
+    if (!live || side !== 'send') return setReuse(null);
+    let on = true;
+    const look = async () => {
+      const found = await live.seenBefore(money.current, to);
+      if (!on) return;
+      setReuse(found);
+      setTimeout(look, 1500);
+    };
+    void look();
+    return () => {
+      on = false;
+    };
+  }, [live, side, to]);
   // An address that was only typed in is forgotten again.
   useEffect(() => {
     if (side !== 'send' && side !== 'route') setBook((b) => (settled(b).length === b.wallets.length ? b : { ...b, wallets: settled(b) }));
@@ -201,13 +226,15 @@ export function App() {
   // Another account in the wallet is another door.
   useEffect(() => {
     if (!live) return;
-    const changed = ([next]: readonly string[]) => {
-      if (!next) leave();
+    const changed = (accounts: readonly string[]) => {
+      const next = accounts.find((a) => !inFront(a));
+      if (!accounts.length) leave();
+      else if (!next) tell(`That is one of your private wallets. Postern stays with ${short(live.owner)}.`);
       else if (next.toLowerCase() !== live.owner.toLowerCase()) void connect(live, false);
     };
     live.provider.on('accountsChanged', changed);
     return () => live.provider.removeListener('accountsChanged', changed);
-  }, [live, connect, leave]);
+  }, [live, connect, leave, tell]);
 
   // Whoever moves on does not wait for the grains: the crossing ends and the payment is through.
   useEffect(() => clear(), [side, clear]);
@@ -256,6 +283,7 @@ export function App() {
     setSide('send');
   };
   const route = book.wallets.find((w) => w.id === book.route);
+  const proving = book.wallets.find((w) => w.id === to);
   const title = stranger ? 'What a stranger sees' : side === 'door' && live && !book.door.open ? 'Open your door' : own && entered.current ? 'Wallet' : titles[side];
   const watch = { book, passing, onPass: source.pass };
   const close = (
@@ -327,7 +355,7 @@ export function App() {
         <Fade on={inPublic(side) && side !== 'activity' && !stranger} className="pane">
           {side === 'paid' && <GetPaid address={book.address} />}
           {side === 'door' && (
-            <DoorRules rules={source.rules} used={book.used} signing={source.signing} onSign={() => source.signing?.sign().then((done) => done && home())} onDoor={source.rule} />
+            <DoorRules book={book} rules={source.rules} signing={source.signing} onSign={() => source.signing?.sign().then((done) => done && home())} onDoor={source.rule} />
           )}
           {own && (
             <Own
@@ -387,8 +415,9 @@ export function App() {
         </Fade>
         <Fade on={side !== 'intro' && !own && !stranger} className="night-body" role="region" aria-label={side === 'send' ? 'Where it goes' : 'Your wallets'} tabIndex={0}>
           {inPrivate(side) || <Wallets book={book} asking={source.asking} onApprove={approve} onSend={sendTo} onPart={source.sendPart} />}
-          {side === 'connect' && <Connect onPick={connect} />}
-          {side === 'send' && <Send book={book} to={to} hours={hours} parts={parts} left={usd - leaving} others={others} onTo={setTo} onHours={setHours} onAdd={add} onDrop={source.dropPart} />}
+          {side === 'connect' && <Connect onPick={connect} picked={picked} />}
+          {side === 'send' && <Send book={book} reuse={reuse} to={to} hours={hours} parts={parts} left={usd - leaving} others={others} onTo={setTo} onHours={setHours} onAdd={add} onDrop={source.dropPart} onProve={() => setSide('prove')} />}
+          {side === 'prove' && proving && source.prove && <Prove key={proving.id} book={book} wallet={proving} onSign={source.prove} />}
           {side === 'route' && (
             <Route
               book={book}
@@ -427,8 +456,8 @@ export function App() {
       <Fade on={!stranger && side !== 'intro' && side !== 'connect' && !own} className="dock-place">
         <Dock
           sliding={side === 'send'}
-          ready={parts.length > 0 && !over && !!to}
-          word={over ? 'More than is shielded' : !to ? 'Add a wallet first' : parts.length ? `Slide to send $${leaving.toLocaleString('en-US')}` : 'Enter an amount'}
+          ready={parts.length > 0 && !over && !!to && !reuse}
+          word={over ? 'More than is shielded' : !to ? 'Add a wallet first' : reuse ? 'A new address first' : parts.length ? `Slide to send $${leaving.toLocaleString('en-US')}` : 'Enter an amount'}
           onReceive={() => setSide(side === 'paid' ? 'home' : 'paid')}
           onSend={() => setSide('send')}
           onSlide={grains.pour}

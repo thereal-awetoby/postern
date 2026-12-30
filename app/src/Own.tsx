@@ -19,9 +19,15 @@ interface Props {
   onAccount: () => void;
 }
 
+/** With more coins than this, the smallest ones share the last line. */
+const LINES = 6;
+
 /** Reads a real address from BNB Chain and shows what it gives away. */
 export function Own({ look, onLook, account, onAccount }: Props) {
   const way = useWay();
+  const holds = look.at === 'read' ? look.found.holds : [];
+  const top = holds.slice(0, holds.length > LINES ? LINES - 1 : LINES);
+  const rest = holds.slice(top.length);
   const read = async (address: string) => {
     if (!isAddress(address)) return;
     onLook({ at: 'reading', address });
@@ -74,16 +80,16 @@ export function Own({ look, onLook, account, onAccount }: Props) {
           <p className="label">Anyone can see</p>
           <Figure value={look.found.total} />
           <ul className="list">
-            {look.found.holds.map((h) => (
-              <li key={h.token}>
-                <Row
-                  picture={<Token name={h.token} />}
-                  title={h.token}
-                  note={h.amount.toLocaleString('en-US', { maximumFractionDigits: h.token === 'BNB' ? 4 : 2 })}
-                  end={<b>${dollars(h.usd)}</b>}
-                />
+            {top.map((h) => (
+              <li key={h.name}>
+                <Row picture={<Token logo={h.logo} />} title={h.name} note={h.amount.toLocaleString('en-US', { maximumFractionDigits: h.usd > h.amount * 10 ? 4 : 2 })} end={<b>${dollars(h.usd)}</b>} />
               </li>
             ))}
+            {rest.length > 0 && (
+              <li>
+                <Row picture={<Badge name="coins" />} title={`${rest.length} more`} note={rest.map((h) => h.name).join(', ')} end={<b>${dollars(rest.reduce((sum, h) => sum + h.usd, 0))}</b>} />
+              </li>
+            )}
             <li>
               <Row picture={<Badge name="history" />} title={`${look.found.sent.toLocaleString('en-US')} transactions`} note="Every one open to read" />
             </li>

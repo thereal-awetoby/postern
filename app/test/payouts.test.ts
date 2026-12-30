@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { faultOf, faultOfZcash, tieOf, twin } from '../src/check.ts';
+import { faultOf, faultOfZcash, seenBefore, tieOf, twin } from '../src/check.ts';
 import { tooSmall, type Book, type Wallet } from '../src/book.ts';
 import { cost, most, plan } from '../src/plan.ts';
 import { open, shielded } from '../src/zcash.ts';
@@ -8,7 +8,7 @@ import { open, shielded } from '../src/zcash.ts';
 const HOUR = 36e5;
 const address = '0x52908400098527886E0F7030069857D2E4169EE7';
 const payments: Book['payments'] = [{ id: '1', usd: 1_450, token: 'USDT', at: 0, gone: 1 }];
-const book = { address, payments } as Book;
+const book = { address, payments, wallets: [] as Wallet[], doors: [] as string[] } as Book;
 const now = Date.UTC(2026, 11, 24);
 const random = (max: number) => Math.random() * max;
 
@@ -82,16 +82,16 @@ test('only the shielded part of a Zcash address is kept', () => {
 });
 
 test('a Zcash address that would show the money is refused', () => {
-  assert.equal(faultOfZcash(orchard), null);
-  assert.match(faultOfZcash('t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU')!, /public/);
-  assert.match(faultOfZcash(noOrchard)!, /arrive in public/);
-  assert.match(faultOfZcash('zs1z7rejlpsa98s2rrrfkwmaxu53e4ue0ulcrw0h4x5g8jl04tak0d3mm47vdtahatqrlkngh9sly')!, /starts with u1/);
-  assert.match(faultOfZcash(orchard, true)!, /start with utest1/);
-  assert.equal(faultOfZcash(test1, true), null);
-  assert.match(faultOfZcash(test1)!, /starts with u1/);
+  assert.equal(faultOfZcash(orchard, book), null);
+  assert.match(faultOfZcash('t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU', book)!, /public/);
+  assert.match(faultOfZcash(noOrchard, book)!, /arrive in public/);
+  assert.match(faultOfZcash('zs1z7rejlpsa98s2rrrfkwmaxu53e4ue0ulcrw0h4x5g8jl04tak0d3mm47vdtahatqrlkngh9sly', book)!, /starts with u1/);
+  assert.match(faultOfZcash(orchard, book, true)!, /start with utest1/);
+  assert.equal(faultOfZcash(test1, book, true), null);
+  assert.match(faultOfZcash(test1, book)!, /starts with u1/);
   for (let i = 2; i < orchard.length; i++) {
     const typo = orchard.slice(0, i) + (orchard[i] === 'q' ? 'p' : 'q') + orchard.slice(i + 1);
-    assert.match(faultOfZcash(typo)!, /typo/);
+    assert.match(faultOfZcash(typo, book)!, /typo/);
   }
 });
 
@@ -103,4 +103,16 @@ test('a wallet that gives its owner away is pointed out', () => {
   assert.match(tieOf(wallet({ used: true }), paid)!, /used before/);
   assert.equal(tieOf(wallet({ used: false }), paid), undefined);
   assert.equal(tieOf(wallet({}), paid), undefined);
+});
+
+test('a Zcash address is never seen next to both the door and a payout, or next to two wallets', () => {
+  const kept = shielded(withPublic)!.address;
+  const known = { ...book, doors: [orchard], wallets: [{ id: 'one', refund: kept }, { id: 'two' }] } as Book;
+  assert.equal(seenBefore(orchard, known, 'one'), 'door');
+  assert.equal(seenBefore(kept, known, 'two'), 'wallet');
+  assert.equal(seenBefore(kept, known, 'one'), null);
+  assert.equal(seenBefore(test1, known, 'two'), null);
+  // The same goes for the door, also when a public address is bundled in with the one from the payout.
+  assert.match(faultOfZcash(withPublic, known)!, /took part in a payout/);
+  assert.equal(faultOfZcash(orchard, known), null);
 });

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { concat, createPublicClient, createWalletClient, encodeFunctionData, http, pad, parseEther, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
 import { askForQuote, askForReturn, forContract } from '../../app/src/lib/near.ts';
+import { covered, read, signersOf, write } from '../../app/src/proof.ts';
 import { bscTestnet, dollarAbi, historyOf, posternAbi, rulesOf, type Deployment } from '../../app/src/lib/testnet.ts';
 import { DEPLOYING, deployContracts, findContracts, stock } from '../src/contract.ts';
 import { desk } from '../src/desk.ts';
@@ -14,6 +15,7 @@ import { keysFrom } from '../src/keys.ts';
 import { Mover } from '../src/mover.ts';
 import { sender as from } from '../src/send.ts';
 import { GAS, Settler, type Shielded } from '../src/settle.ts';
+import { Walker } from '../src/walker.ts';
 import type { Note, Payment } from '../src/zcash.ts';
 
 // The whole way out on a private copy of the chain, with the real contracts.
@@ -39,10 +41,16 @@ class Shield implements Shielded {
   got: Note[] = [];
   async sync() {}
   has = 1e8;
-  spendable = async () => this.has;
-  async send(payments: Payment[]) {
-    const txid = String(this.paid.length + 1).padStart(64, '0');
-    this.paid.push(...payments.map((p) => ({ ...p, txid, mined: true })));
+  walker = 0;
+  spendable = async (of = 'desk') => (of === 'desk' ? this.has : this.walker);
+  fresh = async () => ZCASH;
+  async send(payments: Payment[], from = 'desk') {
+    const txid = String(this.paid.length + this.got.length + 1).padStart(64, '0');
+    const notes = payments.map((p) => ({ ...p, txid, mined: true }));
+    // Only the walker's payments are followed here. Everyone else's ZEC is gone once it is paid.
+    this.walker += notes.reduce((sum, n) => sum + n.zatoshis, 0) * (from === 'desk' ? 1 : -1);
+    if (from === 'desk') this.paid.push(...notes);
+    else this.got.push(...notes);
     return txid;
   }
   sent = () => this.paid;
@@ -277,4 +285,39 @@ test('a new wallet gets gas once', { skip }, async () => {
   assert.equal(await client.getBalance({ address: to }), GAS);
   assert.equal((await post('/gas', { to })).status, 400);
   assert.deepEqual(await post('/gas', { to: owner.account.address }), { status: 200 });
+});
+
+test('the desk makes a trip of its own, and leaves a proof of it on the chain', { skip }, async () => {
+  const [usdt] = at.dollars;
+  const walker = new Walker({ client, transport, sender, at, settler, zcash, keys, quotes: service, pause: 40 });
+  assert.equal(await walker.last(), null);
+
+  // The mover and the settler work on their own, as they do for everyone.
+  let on = true;
+  const working = (async () => {
+    for (; on; await new Promise((r) => setTimeout(r, 40))) {
+      await round();
+      await settler.round();
+    }
+  })();
+  const made = [];
+  for (let i = 0; i < 2; i++) {
+    const proof = (await walker.walk())!;
+    assert.deepEqual(await walker.last(), read(write(proof)), 'the newest one is found on the chain');
+    assert.deepEqual(await signersOf(proof), { known: true, wallet: true });
+    assert.ok(covered(proof));
+    assert.equal(proof.outs[0].quote.quoteRequest.recipient, proof.wallet);
+    assert.equal(await holds(usdt.address, proof.wallet), parseEther('10'));
+    assert.deepEqual([proof.ins[0].zcash, proof.outs[0].zcash].map((id) => id!.length), [64, 64]);
+    made.push(proof);
+  }
+  on = false;
+  await working;
+  assert.equal(made[0].known, made[1].known);
+  assert.notEqual(made[0].wallet, made[1].wallet, 'every trip ends in a new wallet');
+
+  // The last of the ZEC is for visitors.
+  zcash.has = 1e6;
+  assert.equal(await walker.walk(), null);
+  zcash.has = 1e8;
 });

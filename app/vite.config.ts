@@ -8,14 +8,16 @@ const asked = [...TEST_NODES, ...OTHER_NODES, ...LIVE_NODES, ...ECHOES, NEAR, de
 
 const page = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'";
 /**
- * What the browser lets each page do. The site itself cannot connect to anything. Only its hidden
- * frames can, to Nym's list of nodes and to gateways, whose names are not known beforehand. The two
- * pages that work without Nym can also ask the services directly.
+ * What the browser lets each page do. The app itself cannot connect to anything. Only its hidden
+ * frames can, to Nym's list of nodes and to gateways, whose names are not known beforehand. The pages
+ * that also work without Nym can ask the services directly.
  */
 const rules: Record<string, string> = {
   'index.html': page,
+  'app.html': page,
   'road.html': `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src ${NYM} wss:; base-uri 'none'; form-action 'none'`,
   'direct.html': `${page}; connect-src ${asked.join(' ')}`,
+  'proof.html': `${page}; connect-src ${asked.join(' ')}`,
   'report.html': `${page}; connect-src ${NYM} ${asked.join(' ')}`,
 };
 

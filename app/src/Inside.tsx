@@ -1,13 +1,14 @@
 import { useState, type CSSProperties } from 'react';
 import { isAddress } from 'viem';
 import { total, type Book, type Wallet } from './book';
-import { faultOf, tieOf, twin } from './check';
+import { faultOf, tieOf, twin, type Reuse } from './check';
 import { Badge, Proof, Row } from './Controls';
 import { Icon } from './Icon';
 import { dollars, short, since, when, zec } from './money';
 import { Paste } from './Paste';
 import { cost, type Part } from './plan';
 import { Token } from './Token';
+import noir from './wallets/noir.png';
 
 const cash = (usd: number) => `$${dollars(usd)}`;
 
@@ -135,6 +136,8 @@ const NewWallet = ({ book, onDone }: { book: Book; onDone: (address: string) => 
 
 interface SendProps {
   book: Book;
+  /** what Noir's address was seen next to before */
+  reuse: Reuse;
   to: string;
   hours: number;
   parts: Part[];
@@ -147,9 +150,11 @@ interface SendProps {
   onAdd: (address: string) => string;
   /** Takes a part off the plan. */
   onDrop?: (id: string, part: Part) => void;
+  /** Opens the page that proves where a wallet's money came from. */
+  onProve: (id: string) => void;
 }
 
-export function Send({ book, to, hours, parts, left, others, onTo, onHours, onAdd, onDrop }: SendProps) {
+export function Send({ book, reuse, to, hours, parts, left, others, onTo, onHours, onAdd, onDrop, onProve }: SendProps) {
   const [adding, setAdding] = useState(!book.wallets.length);
   const wallet = book.wallets.find((w) => w.id === to);
   const tie = wallet && tieOf(wallet, book);
@@ -181,6 +186,7 @@ export function Send({ book, to, hours, parts, left, others, onTo, onHours, onAd
           />
         </div>
       )}
+      {reuse && <NewAddress seen={reuse} />}
       {tie && <Warning>{tie}</Warning>}
       {pair && (
         <Warning>
@@ -189,9 +195,27 @@ export function Send({ book, to, hours, parts, left, others, onTo, onHours, onAd
       )}
       <Leaving hours={hours} parts={parts} left={left} others={others} fresh={wallet?.used === false && !tie && !wallet.coming.length && !wallet.came.length} onHours={onHours} />
       {wallet && <Planned wallet={wallet} onDrop={onDrop && ((part) => onDrop(wallet.id, part))} />}
+      {wallet?.came.some((p) => p.left?.quote) && (
+        <div className="card list">
+          <button className="press" onClick={() => onProve(wallet.id)}>
+            <Row picture={<Badge name="signature" />} title="Prove where it came from" note="A file for your bank, or for anyone who asks" end={<Icon name="next" />} />
+          </button>
+        </div>
+      )}
     </>
   );
 }
+
+/** How to get a Zcash address that was never seen before. The page notices when it is there. */
+const NewAddress = ({ seen }: { seen: NonNullable<Reuse> }) => (
+  <div className="card list" role="status">
+    <Row picture={<img className="app-icon" src={noir} alt="" />} title="Make a new address in Noir" note="In its Zcash settings">
+      <p className="aside">
+        Press “Generate new shielded address”. NEAR shows where a refund would go, and right now that is the address {seen === 'door' ? 'on your door, which would tie this wallet to you' : 'you used for another wallet, which would tie the two together'}. Your balance stays the same.
+      </p>
+    </Row>
+  </div>
+);
 
 /** What was sent to this wallet before, and what is still to come. */
 function Planned({ wallet: { coming, came }, onDrop }: { wallet: Wallet; onDrop?: (part: Part) => void }) {

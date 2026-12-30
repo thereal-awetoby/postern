@@ -27,6 +27,7 @@ export const sample: Book = {
   waiting: 0,
   zec: 695,
   used: 0,
+  doors: [],
   door: { open: false, perDay: 2000, cost: 3, auto: true, to: 'u1ddnjsdcpm36r6aq79n3s68shjweksnmwtdltrh046s8m6xcws9ygyawalxx8n6hg6vegk0wh8zjnafxgh6msppjsljvyt0ynece3lvm0' },
 };
 

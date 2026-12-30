@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Rules } from './book';
+import type { Book, Rules } from './book';
 import { faultOfZcash } from './check';
 import { Badge, Pick, Row, Switch } from './Controls';
 import { Icon } from './Icon';
@@ -12,8 +12,8 @@ import { Token } from './Token';
 import { shielded } from './zcash.ts';
 
 interface Props {
+  book: Book;
   rules: Rules;
-  used: number;
   /** set when a real wallet has to sign what is on this page */
   signing: Source['signing'];
   onSign: () => void;
@@ -22,7 +22,7 @@ interface Props {
 
 const step = (perDay: number) => (perDay < 1000 ? 100 : 500);
 
-export function DoorRules({ rules, used, signing, onSign, onDoor }: Props) {
+export function DoorRules({ book, rules, signing, onSign, onDoor }: Props) {
   const [moving, setMoving] = useState(false);
   const [trimmed, setTrimmed] = useState(false);
   const { open, perDay, cost, auto, to } = rules;
@@ -54,7 +54,7 @@ export function DoorRules({ rules, used, signing, onSign, onDoor }: Props) {
           <Paste
             label={to ? 'Another Zcash address' : 'Your Zcash address'}
             hint={signing ? 'Its utest1 address' : 'A Zcash address you use nowhere else'}
-            fault={(text) => faultOfZcash(text, !!signing)}
+            fault={(text) => faultOfZcash(text, book, !!signing)}
             whole={(text) => shielded(text) !== null}
             onDone={(text) => {
               const kept = shielded(text)!;
@@ -88,7 +88,7 @@ export function DoorRules({ rules, used, signing, onSign, onDoor }: Props) {
           <Row
             picture={<Badge name="gauge" />}
             title="Daily limit"
-            note={`$${used.toLocaleString('en-US')} used today`}
+            note={`$${book.used.toLocaleString('en-US')} used today`}
             end={
               <span className="stepper">
                 <button aria-label={`Lower the limit by $${least}`} disabled={perDay <= least} onClick={() => onDoor({ perDay: perDay - least })}>
