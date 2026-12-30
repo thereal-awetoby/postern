@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
+import bnb from './tokens/bnb.svg';
+import zec from './tokens/zec.svg';
 
 /** One line of a card: a picture, two lines on the left, and something on the right. */
 export function Row({ picture, title, note, end, children }: { picture: ReactNode; title: ReactNode; note?: ReactNode; end?: ReactNode; children?: ReactNode }) {
@@ -24,15 +26,22 @@ export const Badge = ({ name }: { name: IconName }) => (
   </span>
 );
 
-const explorers = { bnb: 'https://testnet.bscscan.com/tx/', zcash: 'https://testnet.zecblock.com/tx/' };
+const chains = {
+  bnb: { name: 'BNB', logo: bnb, explorer: 'https://testnet.bscscan.com/tx/' },
+  zcash: { name: 'Zcash', logo: zec, explorer: 'https://testnet.zecblock.com/tx/' },
+};
 
 /** Opens a transaction where anyone can check it. */
-export const Proof = ({ on, tx }: { on: keyof typeof explorers; tx: string }) => (
-  <a className="small-button" href={explorers[on] + tx} target="_blank" rel="noreferrer">
-    {on === 'bnb' ? 'BNB' : 'Zcash'}
-    <Icon name="send" />
-  </a>
-);
+export function Proof({ on, tx }: { on: keyof typeof chains; tx: string }) {
+  const { name, logo, explorer } = chains[on];
+  return (
+    <a className="small-button" href={explorer + tx} target="_blank" rel="noreferrer">
+      <img src={logo} alt="" />
+      {name}
+      <Icon name="send" />
+    </a>
+  );
+}
 
 interface PickProps<T> {
   label: string;

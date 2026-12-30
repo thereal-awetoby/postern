@@ -55,7 +55,7 @@ function Routing() {
           <Mark />
         </svg>
         <strong>Postern</strong>
-        <a className="round" href="./" aria-label="Back to Postern">
+        <a className="round" href="app.html" aria-label="Back to Postern">
           <Icon name="close" />
         </a>
       </header>

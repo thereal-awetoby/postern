@@ -86,6 +86,8 @@ export interface Deployment {
   dollars: { name: 'USDT' | 'USDC'; address: Address; id: string }[];
   /** the block all of it was deployed in */
   since: number;
+  /** a wallet of the desk's own that makes a whole trip every day, for anyone to look at */
+  walker?: Address;
 }
 
 /** Everything about the test network hangs off one contract. */

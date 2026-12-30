@@ -8,9 +8,9 @@ const logos = { BNB: bnb, USDC: usdc, USDT: usdt, ZEC: zec };
 export type Symbol = keyof typeof logos;
 
 /** A token's logo, with a small mark for its chain or for what happened to it. */
-export const Token = ({ name, mark }: { name: Symbol; mark?: 'BNB' | IconName }) => (
+export const Token = ({ name, logo = logos[name!], mark }: { name?: Symbol; logo?: string; mark?: 'BNB' | IconName }) => (
   <span className="token">
-    <img src={logos[name]} alt="" />
+    <img src={logo} alt="" />
     {mark === 'BNB' ? (
       <img className="mark" src={bnb} alt="" />
     ) : (

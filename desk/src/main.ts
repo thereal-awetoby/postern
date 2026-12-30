@@ -13,11 +13,13 @@ import { Mover } from './mover.ts';
 import { LARGEST } from './quotes.ts';
 import { sender as from } from './send.ts';
 import { RESERVE, Settler } from './settle.ts';
+import { Walker } from './walker.ts';
 import { Zcash } from './zcash.ts';
 
 const BNB_FAUCET = 'https://faucet.quicknode.com/bnb/testnet';
 const ZEC_FAUCET = 'https://faucet.testnet.valargroup.dev';
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 
 const env = new URL('../.env', import.meta.url);
 if (existsSync(env)) process.loadEnvFile(env);
@@ -55,7 +57,8 @@ async function insist<T>(what: string, attempt: () => Promise<T>): Promise<T> {
 const keys = keysFrom(DESK_SECRET);
 const urls = RPC ? [RPC] : [...TEST_NODES, ...OTHER_NODES];
 const client = connect(urls);
-const wallet = createWalletClient({ account: keys.bnb, chain: bscTestnet, transport: fallback(urls.map((url) => http(url))) });
+const transport = fallback(urls.map((url) => http(url)));
+const wallet = createWalletClient({ account: keys.bnb, chain: bscTestnet, transport });
 const sender = from(client, wallet);
 // The desk's Zcash wallet was first paid after block 4,778,000 on testnet.
 const zcash = new Zcash({ tool: ZCASH_TOOL, dir: ZCASH_DIR, words: keys.zcash, birthday: 4_778_000, server: ZCASH_SERVER });
@@ -99,6 +102,7 @@ const at = await insist('BNB testnet', async () => {
   await deployContracts(client, wallet, keys);
   throw new Error('waiting for the contracts to show up');
 });
+at.walker = keys.walker.address;
 contracts = JSON.stringify(at, null, 2).replaceAll('\n', '\n  ');
 say(`the contracts are at ${at.network}`);
 await insist('BNB testnet', () => stock(client, sender, at));
@@ -130,6 +134,23 @@ void zcashReady.then(() =>
     zec = spendable ? String(spendable / 1e8) : `nothing yet. ${ZEC_FAUCET} has some`;
   }),
 );
+
+// Once a day the desk goes the whole way itself, so there is always a trip that anyone can check. It
+// does so while nobody is here, because a small server is slow with two payments at a time.
+const walker = new Walker({ client, transport, sender, at, settler, zcash, keys, quotes: `http://localhost:${PORT}`, say });
+void zcashReady.then(async () => {
+  for (;;) {
+    const last = await insist('BNB testnet', () => walker.last());
+    if ((!last || Date.now() - last.made > DAY) && !busy()) {
+      await walker.walk().catch(async (error: Error) => {
+        // Every trip takes some test ZEC, so one that went wrong is not tried again right away.
+        say(`its own trip: ${error.message.split('\n')[0]}`);
+        await pause(4 * 60 * MINUTE);
+      });
+    }
+    await pause(3 * MINUTE);
+  }
+});
 
 // Render puts a free server to sleep after 15 minutes without a visitor. Doors have to work while nobody looks.
 if (RENDER_EXTERNAL_URL) setInterval(() => void fetch(RENDER_EXTERNAL_URL).catch(() => {}), 10 * MINUTE);

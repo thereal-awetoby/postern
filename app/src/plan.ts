@@ -1,10 +1,12 @@
+import type { SignedQuote } from './lib/near.ts';
+
 export interface Part {
   /** what arrives, to the cent */
   usd: number;
   at: number;
   id?: string;
-  /** Set once the ZEC for it has left: the Zcash transaction, and the memo that says what it is for. */
-  left?: { txid: string; memo: string };
+  /** Set once the ZEC for it has left: the Zcash transaction, the memo that says what it is for, and the signed quote. */
+  left?: { txid: string; memo: string; quote?: SignedQuote };
   /** the transaction on BNB Chain that paid it out */
   came?: string;
 }

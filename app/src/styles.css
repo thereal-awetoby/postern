@@ -1,15 +1,4 @@
-@font-face {
-  font-family: 'Overused Grotesk';
-  font-weight: 400;
-  font-display: block;
-  src: url(./fonts/overused-grotesk-latin-400-normal.woff2) format('woff2');
-}
-@font-face {
-  font-family: 'Overused Grotesk';
-  font-weight: 500;
-  font-display: block;
-  src: url(./fonts/overused-grotesk-latin-500-normal.woff2) format('woff2');
-}
+@import './fonts.css';
 
 /*
  * Two sides and a wall between them. The public side is lit from outside and light in colour.
@@ -509,6 +498,7 @@ h1 {
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: 50%;
 }
 .mark {
   position: absolute;
@@ -562,7 +552,14 @@ h1 {
 }
 .hint .small-button {
   display: flex;
+  width: max-content;
   margin: 10px auto 0;
+}
+.keep {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
 }
 fieldset {
   min-width: 0;
@@ -635,11 +632,17 @@ a {
 .trip [data-no]::before {
   background: #cfcac0;
 }
-.trip .small-button {
+:is(.trip, .row-end, .links) a.small-button:has(img) {
   gap: 4px;
   padding-right: 9px;
 }
-.trip .icon {
+.small-button img {
+  width: 18px;
+  height: 18px;
+  margin: 0 2px 0 -6px;
+}
+.trip .icon,
+.small-button .icon {
   width: 16px;
   height: 16px;
   stroke-width: 2;
@@ -1155,9 +1158,11 @@ a {
 .stage[data-side='send'] .night-body {
   padding-top: calc(18px + var(--air) * 0.18);
 }
-.stage:is([data-side='route'], [data-side='connect']) .night-body {
+.stage:is([data-side='route'], [data-side='prove'], [data-side='connect']) .night-body {
   padding-top: 76px;
   padding-bottom: 24px;
+  /* What scrolls up fades before it gets under the title. */
+  mask-image: linear-gradient(#0000 50px, #000 74px);
 }
 .nobody {
   position: absolute;
@@ -1188,6 +1193,45 @@ a {
 }
 .stage[data-crossing] .public .under {
   opacity: 0;
+}
+
+/* Connect */
+
+.brands {
+  padding: 15px 8px 9px;
+}
+.brands > p {
+  padding: 0 10px 8px;
+  font-size: 15px;
+  color: var(--paper-2);
+}
+.brands ul {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.brands :is(a, button) {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 0 10px;
+  border-radius: 20px;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--paper);
+  transition: scale 0.2s, background 0.2s;
+}
+.brands :is(a, button):active {
+  scale: 0.95;
+}
+.brands img {
+  width: 56px;
+  height: 56px;
+  border-radius: 17px;
+}
+/* Some logos are as dark as the page. */
+.night :is(.app-icon, .brands img) {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
 }
 
 /* Send */
@@ -1644,10 +1688,10 @@ a {
     display: none;
   }
   .stage:is([data-side='paid'], [data-side='door'], [data-side='activity']):not([data-held]) .public .hero,
-  .stage[data-side='route'] .night .hero {
+  .stage:is([data-side='route'], [data-side='prove']) .night .hero {
     visibility: hidden;
   }
-  .stage:is([data-side='route'], [data-side='connect']) .night .hero {
+  .stage:is([data-side='route'], [data-side='prove'], [data-side='connect']) .night .hero {
     position: absolute;
     left: 0;
     right: 0;
@@ -1897,7 +1941,7 @@ a {
     padding-left: 6px;
   }
   .night-body,
-  .stage:is([data-side='route'], [data-side='connect']) .night-body {
+  .stage:is([data-side='route'], [data-side='prove'], [data-side='connect']) .night-body {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -1905,13 +1949,22 @@ a {
     width: var(--col);
     padding: 26px 0 24px;
   }
-  .stage:is([data-side='send'], [data-side='route'], [data-side='connect']) .night-body {
+  .stage:is([data-side='send'], [data-side='route'], [data-side='prove'], [data-side='connect']) .night-body {
     padding-top: 78px;
+    mask-image: linear-gradient(#0000 54px, #000 78px);
   }
   /* The wallets are in the middle, under the door. */
   .stage[data-side='connect'] :is(.night-bar, .night-body) {
-    left: calc(50% - var(--col) / 2);
+    left: calc(50% - 370px);
     right: auto;
+    width: 740px;
+  }
+  .stage[data-side='connect'] .night-body .list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+  .brands ul {
+    grid-template-columns: repeat(8, 1fr);
   }
   .night::after {
     display: none;
@@ -2017,8 +2070,9 @@ a {
   .night-bar {
     top: 12px;
   }
-  .stage:is([data-side='send'], [data-side='route'], [data-side='connect']) .night-body {
+  .stage:is([data-side='send'], [data-side='route'], [data-side='prove'], [data-side='connect']) .night-body {
     padding-top: 60px;
+    mask-image: linear-gradient(#0000 42px, #000 60px);
   }
   .flanks {
     bottom: 14px;
@@ -2099,6 +2153,35 @@ body:has(.report) {
 .report-run .button:disabled {
   animation: beat 1.8s ease-in-out infinite;
 }
+.report > .report-ours {
+  font-size: 15.5px;
+}
+.report .report-ours .small-button {
+  margin-left: 8px;
+  vertical-align: middle;
+  color: var(--ink);
+  background: #fff;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 14px 69px;
+}
+.report-wrong {
+  margin-top: 18px;
+}
+div.report-wrong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.report[data-over] .report-run {
+  outline: 2px dashed #f5a50f;
+  outline-offset: 10px;
+  border-radius: 34px;
+}
 .report section {
   margin-top: 40px;
 }
@@ -2111,13 +2194,16 @@ body:has(.report) {
   font-weight: 500;
   letter-spacing: -0.03em;
 }
-.report h2 b {
+.report h2 + .card {
+  margin-top: 14px;
+}
+.report :is(h2 b, .row-end [data-good='false']) {
   padding: 3px 12px;
   border-radius: 99px;
   font-size: 14.5px;
   letter-spacing: 0;
 }
-.report [data-good='true'] {
+.report h2 [data-good='true'] {
   color: #4a3200;
   background: linear-gradient(#ffd98a, #ffc44d);
 }

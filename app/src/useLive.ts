@@ -83,10 +83,11 @@ export function useLive(live: Live | null, book: Book, now: RefObject<Book>, sho
   const pay = async (id: string, part: Part) => {
     const wallet = now.current.wallets.find((w) => w.id === id)!;
     setAsking(part.id!);
-    const sent = await act((l) => l.payOut(wallet, part));
+    const sent = await act((l) => l.payOut(wallet, part, now.current));
     setAsking(null);
     if (!sent) return;
-    show((b) => ({ ...b, wallets: b.wallets.map((w) => (w.id === id ? { ...w, coming: w.coming.map((p) => (p.id === part.id ? { ...p, left: sent.result } : p)) } : w)) }));
+    const { left, refund } = sent.result;
+    show((b) => ({ ...b, wallets: b.wallets.map((w) => (w.id === id ? { ...w, refund, coming: w.coming.map((p) => (p.id === part.id ? { ...p, left } : p)) } : w)) }));
   };
 
   return {
@@ -96,7 +97,7 @@ export function useLive(live: Live | null, book: Book, now: RefObject<Book>, sho
     paying,
     rules,
     asking,
-    signing: { task, changed: draft !== null, sign, noir: hasNoir() ? () => act((l) => l.useNoir()).then((found) => found && rule({ to: found.result })) : undefined },
+    signing: { task, changed: draft !== null, sign, noir: hasNoir() ? () => act((l) => l.useNoir(now.current)).then((found) => found && rule({ to: found.result })) : undefined },
     pay: async () => {
       setPaying(true);
       if (!(await act((l) => l.pay()))) setPaying(false);
@@ -121,6 +122,7 @@ export function useLive(live: Live | null, book: Book, now: RefObject<Book>, sho
       if (first) await pay(id, first);
     },
     sendPart: pay,
+    prove: (claim, by) => act((l) => l.prove(claim, by)).then((done) => done?.result ?? null),
     dropPart: (id, part) => {
       show((b) => ({ ...b, balance: b.balance + part.usd, wallets: b.wallets.map((w) => (w.id === id ? { ...w, coming: w.coming.filter((p) => p.id !== part.id) } : w)) }));
     },

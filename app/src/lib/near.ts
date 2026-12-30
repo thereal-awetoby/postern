@@ -121,7 +121,6 @@ async function ask(service: string, request: Request, get = fetch): Promise<Sign
       recipientType: 'DESTINATION_CHAIN',
       deadline: new Date(Date.now() + 2 * 36e5).toISOString(),
       quoteWaitingTimeMs: 3000,
-      referral: 'postern',
       ...request,
     }),
   });
@@ -144,13 +143,15 @@ export const askForQuote = (service: string, { from, amount, owner, zcashAddress
     amount: String(amount),
     refundTo: owner,
     recipient: zcashAddress,
+    referral: 'postern',
   };
   return ask(service, request, get);
 };
 
 /**
  * Asks for a quote from ZEC back to an exact amount of a BNB Chain token. `zcashAddress` takes the
- * refund if there is one. NEAR shows it, so it has to be one that was never used before.
+ * refund if there is one. NEAR shows it, so it has to be one that was never used before. NEAR also shows
+ * who a request was made with, so this one does not say Postern: the few who use it would stand out.
  */
 export const askForReturn = (service: string, { to, amount, owner, zcashAddress }: { to: string; amount: bigint; owner: Address; zcashAddress: string }, get?: typeof fetch) =>
   ask(service, { swapType: 'EXACT_OUTPUT', slippageTolerance: 100, originAsset: ZEC, destinationAsset: to, amount: String(amount), refundTo: zcashAddress, recipient: owner }, get);

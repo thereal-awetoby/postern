@@ -30,6 +30,8 @@ export interface Wallet {
   used?: boolean;
   /** its address was typed in, and nothing was sent there yet */
   typed?: boolean;
+  /** the Zcash address that would take a refund of the payouts to it */
+  refund?: string;
 }
 
 export interface Rules {
@@ -60,6 +62,8 @@ export interface Book {
   /** gone through today */
   used: number;
   door: Rules;
+  /** every Zcash address that was on the door at some time */
+  doors: string[];
 }
 
 /** An address nothing is known about yet. */
@@ -74,6 +78,7 @@ export const empty: Omit<Book, 'address'> = {
   zec: 0,
   used: 0,
   door: { open: false, perDay: 500, cost: 3, auto: true, to: '' },
+  doors: [],
 };
 
 export const total = (parts: Part[]) => parts.reduce((sum, p) => sum + p.usd, 0);

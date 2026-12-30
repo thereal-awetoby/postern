@@ -5,8 +5,8 @@ Postern lets a BNB Chain address that people already know keep receiving money w
 It runs on the BNB and Zcash test networks.
 
 - `contracts`: the contract that empties the known address
-- `app`: the site
-- `desk`: stands in for NEAR's swap service on the test networks, and moves what lands at open doors
+- `app`: the site. `index.html` is the landing page, `app.html` the app.
+- `desk`: stands in for NEAR's swap service on the test networks, moves what lands at open doors, and makes a whole trip of its own every day
 
 ## How money goes in
 
@@ -48,6 +48,24 @@ To use another Zcash wallet, the owner opens the door again with its address.
 - Parts for one wallet keep an hour away from parts for another.
 - The site says so when a payout is close to a payment that came in, and when the wallet it goes to has paid the known address or was used before.
 - It refuses to send anything back to the known address.
+- NEAR shows where every swap would refund to. So a payout never takes the Zcash address of the door, nor one that another wallet's payouts have used. The site asks for a fresh one, which Noir Wallet makes in its settings. The balance stays the same.
+- NEAR also shows which site asked for a swap. The site gives its name on the way in, and leaves it out on the way back.
+- If one of the owner's private wallets is on top in the wallet app, the site does not take it for the known address and ask about both in one place.
+
+## Showing one person where money came from
+
+A bank may ask where the money in a new wallet came from. "Prove where it came from", on the send page of that wallet, makes a file for one reader, whose name is part of what gets signed. The file has the payouts to that wallet, each with the quote NEAR signed for it, and the payments right before them until they are covered. The owner signs all of it with the known address, and with the wallet as well to settle any doubt.
+
+`proof.html` reads such a file in the reader's browser and checks that
+
+- both signatures belong to this very text,
+- the contract moved each payment out of the known address,
+- NEAR signed each payout for that wallet, and the money arrived there,
+- enough ZEC had gone in before each payout.
+
+It cannot show that it was the same ZEC, because Zcash hides that. It also does not mention the owner's balance or other wallets.
+
+Without a file of your own you can check ours. Once a day the desk makes a whole trip with test money: someone pays its wallet, the contract moves it, the ZEC arrives, and part of it comes back to a new wallet. It then opens its door for the next day, and the proof of the trip is in that same transaction, behind the call. The site reads it from there, so no server has to keep it.
 
 ## Who sees the requests
 
@@ -60,7 +78,7 @@ Shielded ZEC breaks the link on chain. But a node, or NEAR, that gets a question
 
 - Each route is a Nym client of its own in a hidden frame, with its own gateway and its own exit. The second is only used once it is known to come out somewhere else than the first.
 - The page cannot connect to anything. Its Content Security Policy has no `connect-src`, so a request that forgets about Nym is stopped by the browser. Only the hidden frames can reach out, to Nym's list of nodes and over `wss` to a gateway.
-- If Nym cannot be reached, nothing is sent. Whoever wants to go on anyway gets `direct.html`, which is the same site without Nym and says so all the time.
+- If Nym cannot be reached, nothing is sent. Whoever wants to go on anyway gets `direct.html`, which is the same app without Nym and says so all the time. The page that checks a proof asks first, because a bank may well block Nym.
 - Route 2 asks at times of its own, so that the times do not tie it to route 1.
 
 `report.html` lists every request of the site and tests this in the visitor's own browser: which IP addresses an echo service sees, whether both belong to exits in Nym's list, what happens to a request that tries to go around Nym, and how long it all takes. The result can be copied as text.
@@ -73,7 +91,7 @@ What Nym does not cover: the connection of the wallet app, links to block explor
 - A stolen NEAR key could take the daily cap from an open door each UTC day until its owner closes it.
 - NEAR sees the addresses and amounts of every quote it signs, and it can refuse one.
 - The site remembers the owner's wallets in the browser it runs in, and nowhere else. Whoever can use that browser can see them.
-- The door's Zcash address is public. It should not be used for another door or as a refund address.
+- The door's Zcash address is public. It should not be used for another door.
 - Listed tokens other than BNB must be dollar stablecoins with 18 decimals, because one daily cap covers them all.
 
 ## Run the site
@@ -85,14 +103,14 @@ npm install
 npm run dev
 ```
 
-Without a desk the site is a tour with sample money. The payout rules, the address checks and "Look up an address" are the real ones.
+Without a desk the app is a tour with sample money. The payout rules, the address checks and "Look up an address" are the real ones.
 
 ## Run it on the test networks
 
 NEAR Intents has no test network, so two things stand in there:
 
 - `TestNetwork.sol` deploys the same contract with test USDT and USDC that anyone can make. Next to it is a second copy with the settings of BNB Chain. Hand that one a quote from NEAR's live service and it accepts NEAR's signature, then stops at the transfer, because the real dollars are not on this network. The site does this under "Try NEAR", and shows that the contract refuses the same quote with one digit changed.
-- `desk` answers with quotes in NEAR's format, signed with a key of its own. It pays out real test ZEC from a shielded wallet, and test dollars for ZEC that comes back. It also gives visitors test money and moves what lands at open doors.
+- `desk` answers with quotes in NEAR's format, signed with a key of its own. It pays out real test ZEC from a shielded wallet, and test dollars for ZEC that comes back. It also gives visitors test money and moves what lands at open doors. Its Zcash wallet has a second account for its own daily trip, which goes the same way as everyone else's.
 
 [Render](https://render.com/deploy?repo=https://github.com/thereal-awetoby/postern) runs both for free, from `render.yaml`. The desk sets itself up. Its front page says which address needs test BNB, how much and where to get it, then it deploys the contracts and the site finds them. With test ZEC in its Zcash wallet it pays out too. Render's free plan is small, so a shielded payment takes about two minutes there.
 
@@ -119,4 +137,4 @@ The contract tests check a signature NEAR published for its own SDK, compare the
 
 ## License
 
-MIT. The typeface is Overused Grotesk, under the SIL Open Font License in `app/src/fonts/OFL.txt`. The token logos in `app/src/tokens` come from `cryptocurrency-icons`, under CC0.
+MIT. The typeface is Overused Grotesk, under the SIL Open Font License in `app/src/fonts/OFL.txt`. Logos belong to their owners. The files come from `cryptocurrency-icons` (`app/src/tokens`, CC0), [trustwallet/assets](https://github.com/trustwallet/assets) (`app/src/coins`, MIT), [RainbowKit](https://github.com/rainbow-me/rainbowkit) (`app/src/wallets`, MIT), [Noir Wallet](https://github.com/NoirWallet/noir-wallet) (`noir.png`, Apache 2.0) and [web3icons](https://github.com/0xa3k5/web3icons) (`app/src/partners`, MIT).

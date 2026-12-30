@@ -19,6 +19,7 @@ export function sender(client: PublicClient, wallet: WalletClient) {
     address: from.account.address,
     write: (request: Omit<WriteContractParameters, 'account' | 'chain'>) => inTurn(() => wallet.writeContract({ ...request, ...from } as WriteContractParameters)),
     pay: (to: Address, value: bigint) => inTurn(() => wallet.sendTransaction({ to, value, ...from })),
+    call: (to: Address, data: Hex) => inTurn(() => wallet.sendTransaction({ to, data, ...from })),
   };
 }
 

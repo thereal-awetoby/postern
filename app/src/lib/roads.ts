@@ -3,7 +3,9 @@ import { useSyncExternalStore } from 'react';
 import { ECHOES } from './hosts.ts';
 
 /** direct.html is this same page without Nym, for whoever decides to go on that way. */
-export const DIRECT = document.documentElement.dataset.route === 'direct';
+export let DIRECT = document.documentElement.dataset.route === 'direct';
+/** The same for a page that is about one question, and need not be loaded again to ask it. */
+export const goDirect = () => (DIRECT = true);
 
 /**
  * Nym sends all the time, so nobody can tell when there is something to say. That is about 7 MB a

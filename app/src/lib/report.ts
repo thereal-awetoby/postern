@@ -23,6 +23,8 @@ export const flows: Flow[] = [
   { what: 'Looking up an address', to: hosts(LIVE_NODES), way: 'Route 1' },
   { what: 'Balances of the other wallets, and the signature under a quote for the way back', to: hosts(OTHER_NODES), way: 'Route 2' },
   { what: 'Quotes and progress on the way back', to: desk, way: 'Route 2' },
+  { what: 'The payments in a proof someone sent you', to: hosts(TEST_NODES), way: 'Route 1' },
+  { what: 'The payouts in that proof, and the signatures under their quotes', to: hosts(OTHER_NODES), way: 'Route 2' },
   { what: 'Which IP address the others see', to: hosts(ECHOES), way: 'Both routes' },
   { what: 'The names of all these services', to: '9.9.9.9, or else 1.1.1.1 and 8.8.8.8', way: 'Both routes' },
   { what: 'The list of Nym nodes', to: host(NYM), way: 'Direct', why: 'Nym needs it before it can carry anything.' },
@@ -99,7 +101,7 @@ async function listOfExits() {
 async function goAround() {
   const frame = document.createElement('iframe');
   frame.hidden = true;
-  frame.src = 'index.html';
+  frame.src = 'app.html';
   document.body.append(frame);
   await new Promise((done) => (frame.onload = done));
   const site = frame.contentWindow as Window & typeof globalThis;

@@ -19,6 +19,9 @@ export function keysFrom(secret: string) {
     quotesPublic: bytesToHex(ed25519.getPublicKey(quotes)),
     /** pays for gas, and pays out on BNB testnet */
     bnb: privateKeyToAccount(bytesToHex(make('bnb'))),
+    /** its own wallet that makes a trip every day, and the new wallets those trips end in */
+    walker: privateKeyToAccount(bytesToHex(make('walker'))),
+    fresh: (trip: string) => privateKeyToAccount(bytesToHex(make(`walker ${trip}`))),
     /** the words of its shielded Zcash wallet */
     zcash: entropyToMnemonic(make('zcash'), wordlist),
     /** Every quote is paid at an address of its own. Made from the quote, so nothing has to be stored. */

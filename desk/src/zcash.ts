@@ -44,6 +44,9 @@ interface Row {
 const request = (payments: Payment[]) =>
   `zcash:?${payments.map(({ to, zatoshis, memo }, i) => `address.${i + 1}=${to}&amount.${i + 1}=${formatUnits(BigInt(zatoshis), 8)}&memo.${i + 1}=${Buffer.from(memo).toString('base64url')}`).join('&')}`;
 
+/** Who the money in the desk's wallet belongs to: the desk itself, or its wallet that makes a trip every day. */
+export type Account = 'desk' | 'walker';
+
 /** The desk's own shielded wallet. */
 export class Zcash {
   private readonly setup: Setup;
@@ -65,9 +68,15 @@ export class Zcash {
         throw error;
       });
     }
+    if (!this.id('walker')) await this.run(['generate-account', '--name', 'walker', '-i', this.identity, ...this.at]);
     await this.sync();
-    const said = await this.run(['generate-address', '--pool', 'orchard']);
-    this.address = /Address: (\S+)/.exec(said)![1];
+    this.address = await this.fresh();
+  }
+
+  /** An address that was never used before. */
+  async fresh(of: Account = 'desk') {
+    const said = await this.run(['generate-address', this.id(of)!, '--pool', 'orchard']);
+    return /Address: (\S+)/.exec(said)![1];
   }
 
   /** Reads what is new on the chain, memos included. */
@@ -79,12 +88,12 @@ export class Zcash {
    * Pays shielded addresses in one transaction, and returns its id. On a small server a proof takes
    * two minutes, and it takes hardly more for several people than for one.
    */
-  async send(payments: Payment[]) {
+  async send(payments: Payment[], from: Account = 'desk') {
     const [{ to, zatoshis, memo }] = payments;
     const what =
       payments.length === 1
-        ? ['send', '--address', to, '--value', String(zatoshis), '--memo', memo, '--min-confirmations', '1']
-        : ['pay', '--payment-uri', request(payments), '--disable-confirmation'];
+        ? ['send', this.id(from)!, '--address', to, '--value', String(zatoshis), '--memo', memo, '--min-confirmations', '1']
+        : ['pay', this.id(from)!, '--payment-uri', request(payments), '--disable-confirmation'];
     // Change is split up, so the next payment does not have to wait for this one to be mined.
     const said = await this.run([...what, '-i', this.identity, '--target-note-count', '8', '--min-split-output-value', '2000000', ...this.at]);
     const txid = said.trim().split('\n').at(-1)!;
@@ -92,30 +101,42 @@ export class Zcash {
     return txid;
   }
 
-  /** What this wallet has paid others. A payment that never got into a block runs out after an hour, and is left out then. */
+  /** What the desk has paid others. A payment that never got into a block runs out after an hour, and is left out then. */
   sent() {
-    return this.notes('from_account_uuid IS NOT NULL AND is_change = 0 AND NOT IFNULL(expired_unmined, 0)');
+    return this.notes('from_account_uuid = desk.uuid AND is_change = 0 AND NOT IFNULL(expired_unmined, 0)');
   }
 
-  /** What others have paid this wallet, once it is in a block. */
+  /** What others have paid the desk, once it is in a block. */
   received() {
-    return this.notes('from_account_uuid IS NULL').filter((n) => n.mined);
+    return this.notes('to_account_uuid = desk.uuid AND from_account_uuid IS NOT desk.uuid').filter((n) => n.mined);
   }
 
   /** What can be spent right now, in zatoshis. */
-  async spendable() {
-    const balance = JSON.parse(await this.run(['balance', '--json', '--min-confirmations', '1'])) as Record<string, number>;
+  async spendable(of: Account = 'desk') {
+    const balance = JSON.parse(await this.run(['balance', this.id(of)!, '--json', '--min-confirmations', '1'])) as Record<string, number>;
     return balance.ironwood_spendable + balance.orchard_spendable;
   }
 
   private notes(where: string): Note[] {
+    // An account shows up once for every transaction it had a part in.
+    const from = `v_tx_outputs JOIN accounts desk ON desk.name = 'desk' JOIN v_transactions t ON t.txid = v_tx_outputs.txid AND t.account_uuid = desk.uuid`;
+    const rows = this.look<Row>(`SELECT v_tx_outputs.txid, value, memo, tx_mined_height IS NOT NULL AS mined FROM ${from} WHERE ${where}`);
+    return rows.map(({ txid, value, memo, mined }): Note => {
+      const text = new TextDecoder().decode(memo ?? undefined).replace(/\0+$/, '');
+      return { txid: bytesToHex(txid.toReversed()).slice(2), zatoshis: value, memo: text, mined: !!mined };
+    });
+  }
+
+  /** The number the tool knows an account by, if there is one. */
+  private id(name: Account) {
+    const [found] = this.look<{ uuid: Uint8Array }>(`SELECT uuid FROM accounts WHERE name = '${name}'`);
+    return found && bytesToHex(found.uuid).slice(2).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  }
+
+  private look<T>(query: string) {
     const db = new DatabaseSync(join(this.setup.dir, 'data.sqlite'), { readOnly: true });
     try {
-      const rows = db.prepare(`SELECT txid, value, memo, tx_mined_height IS NOT NULL AS mined FROM v_tx_outputs JOIN v_transactions USING (txid) WHERE ${where}`).all() as unknown as Row[];
-      return rows.map(({ txid, value, memo, mined }): Note => {
-        const text = new TextDecoder().decode(memo ?? undefined).replace(/\0+$/, '');
-        return { txid: bytesToHex(txid.toReversed()).slice(2), zatoshis: value, memo: text, mined: !!mined };
-      });
+      return db.prepare(query).all() as unknown as T[];
     } finally {
       db.close();
     }
@@ -148,6 +169,8 @@ export class Zcash {
       child.stderr.on('data', (part) => (err += part));
       child.on('error', failed);
       child.on('close', (code) => (code === 0 ? done(out) : failed(new Error(`${args[0]}: ${err.trim().split('\n').at(-1)}`))));
+      // A tool that stops before it has read this says why when it closes.
+      child.stdin.on('error', () => {});
       child.stdin.end(`${input}\n`);
     });
   }

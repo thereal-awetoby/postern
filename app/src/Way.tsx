@@ -39,7 +39,7 @@ export function Way() {
             title={word}
             note="Others see your IP address"
             end={
-              <a className="small-button gold" href="./">
+              <a className="small-button gold" href="app.html">
                 Use Nym
               </a>
             }

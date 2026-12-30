@@ -19,11 +19,15 @@ import {
   type Hash,
 } from 'viem';
 import { empty, total, type Book, type Payment, type Rules, type Wallet } from '../book';
+import { seenBefore } from '../check';
+import { short } from '../money';
 import type { Part } from '../plan';
+import { textOf, type Claim } from '../proof';
 import { askForQuote, askForReturn, forContract, signedText, ZEC, type SignedQuote } from './near.ts';
 import { OTHER_NODES } from './hosts.ts';
-import type { Kept } from './kept';
+import { inFront, type Kept } from './kept';
 import { contracts, DESK } from './network';
+import { getNoirWallet } from '@noir-wallet/sdk';
 import { connectNoir, type Noir } from './noir';
 import { apart, known } from './roads';
 import { blockNow, bnbOf, bscTestnet, connect, dollarAbi, eventsBetween, historyOf, posternAbi, rulesOf, signatureAbi, STRETCH, type Deployment } from './testnet.ts';
@@ -70,7 +74,9 @@ async function desk<T>(path: string, body?: object, road = known): Promise<T> {
 
 /** Asks a wallet for its address. Without `ask` it only looks whether the wallet said yes before. */
 export const start = plainly(async (found: Found, ask: boolean, onYes?: () => void): Promise<Live | null> => {
-  const [owner] = await found.provider.request({ method: ask ? 'eth_requestAccounts' : 'eth_accounts' });
+  const accounts = await found.provider.request({ method: ask ? 'eth_requestAccounts' : 'eth_accounts' });
+  const owner = accounts.find((a) => !inFront(a));
+  if (!owner && ask && accounts.length) throw new Error(`${short(accounts[0])} is one of your private wallets. Pick ${short(inFront(accounts[0])!)} in ${found.name}.`);
   if (!owner) return null;
   onYes?.();
   const live = new Live(found, owner, await contracts());
@@ -96,6 +102,7 @@ export class Live {
   /** approvals that were signed already, which the chain may not show yet */
   private readonly approved = new Map<Address, Hash>();
   private to = '';
+  private readonly doors = new Set<string>();
   private zec = 0;
   private priced = 0;
   private asking = false;
@@ -129,6 +136,7 @@ export class Live {
     if (postern !== this.at.postern) return null;
     [this.gone, this.last, this.rest, this.to, this.zec] = [book.payments.filter((p) => p.gone), BigInt(last), BigInt(rest), book.door.to, book.zec];
     for (const w of book.wallets) this.others.set(w.id, w.usd);
+    for (const zcash of book.doors) this.doors.add(zcash);
     return book;
   }
 
@@ -163,7 +171,7 @@ export class Live {
       // What is planned but has not left yet is still in the wallet. It is counted where it is going.
       const planned = total(wallets.flatMap((w) => w.coming.filter((p) => !p.left)));
       const balance = Math.max(0, (this.shielded === null ? arrived : this.shielded * zec) - planned);
-      return { ...b, address: owner, outside: held.reduce((n, d) => n + usd(d.balance), 0), balance, arriving, payments, wallets, zec, used: usd(rules.used), door };
+      return { ...b, address: owner, outside: held.reduce((n, d) => n + usd(d.balance), 0), balance, arriving, payments, wallets, zec, used: usd(rules.used), door, doors: [...this.doors] };
     };
   }
 
@@ -223,6 +231,7 @@ export class Live {
     if (!fresh.length) return;
     const newest = fresh.find((e) => e.eventName !== 'Closed');
     let to = newest?.eventName === 'Opened' ? newest.args.zcashAddress : '';
+    for (const e of fresh) if (e.eventName === 'Opened') this.doors.add(e.args.zcashAddress);
     const moves = await Promise.all(
       fresh.map(async (event): Promise<Payment[]> => {
         if (event.eventName !== 'Moved') return [];
@@ -370,17 +379,26 @@ export class Live {
     await this.write({ address: this.at.postern, abi: posternAbi, functionName: 'move', args: [forContract(quote, address)] });
   });
 
-  /** Asks Noir for its Zcash side. */
-  useNoir = plainly(async () => {
-    this.noir = await connectNoir(true);
-    return this.noir!.address;
+  /** Asks Noir for its Zcash side, to put it on the door. */
+  useNoir = plainly(async (book: Book) => {
+    const { address } = (this.noir = (await connectNoir(true))!);
+    if (seenBefore(address, book) === 'wallet') throw new Error('Noir shows an address that took part in a payout. Make a new one there first.');
+    return address;
   });
 
+  /** What Noir's address was seen next to before, if that rules it out for payouts to this wallet. */
+  async seenBefore(book: Book, to: string) {
+    const noir = await connectNoir(false).catch(() => null);
+    return noir && seenBefore(noir.address, book, to);
+  }
+
   /** Pays for one part in ZEC. The memo tells the desk what to pay out, and to whom. */
-  payOut = plainly(async ({ address, holds }: Wallet, { usd }: Part) => {
+  payOut = plainly(async ({ id, address, holds }: Wallet, { usd }: Part, book: Book) => {
     const { at } = this;
-    const noir = (this.noir ??= await connectNoir(true));
+    // The owner may have made a new address since the last time.
+    const noir = (this.noir = (await connectNoir(false)) ?? (await connectNoir(true)));
     if (!noir) throw new Error('Sending ZEC from here needs Noir Wallet.');
+    if (seenBefore(noir.address, book, id)) throw new Error('Noir needs a new address first. The send page says how.');
     const amount = parseUnits(String(usd), 18);
     const asked = { to: at.dollars.find((d) => d.name === holds)!.id, amount, owner: address as Address, zcashAddress: noir.address };
     const quote = await askForReturn(DESK, asked, apart.fetch);
@@ -389,7 +407,21 @@ export class Live {
     const { depositAddress, depositMemo, amountInFormatted } = quote.quote;
     const txid = await noir.send(depositAddress, amountInFormatted, depositMemo);
     this.nextLook = 0;
-    return { txid, memo: depositMemo! };
+    return { left: { txid, memo: depositMemo!, quote }, refund: noir.address };
+  });
+
+  /** Signs what a proof says, with the address people know or with the wallet it is about. */
+  prove = plainly(async (claim: Claim, by: 'known' | 'wallet') => {
+    const message = textOf(claim);
+    if (by === 'known') return this.wallet.signMessage({ message });
+    const account = claim.wallet;
+    // It can be in the same wallet app as the known address, or in Noir.
+    const apps = [this.provider, getNoirWallet()?.ethereum as EIP1193Provider | undefined].filter((p) => !!p);
+    const holds = async (app: EIP1193Provider) => (await app.request({ method: 'eth_accounts' })).some((a) => isAddressEqual(a, account));
+    for (const app of apps) if (await holds(app)) return createWalletClient({ account, transport: custom(app) }).signMessage({ message });
+    await this.provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+    if (!(await holds(this.provider))) throw new Error(`${this.name} did not offer ${short(account)}. Tick that account in it, next to ${short(this.owner)}.`);
+    return createWalletClient({ account, transport: custom(this.provider) }).signMessage({ message });
   });
 
   /** On the way back no contract stands in between, so the page checks the quote with the contract's own key. */
@@ -418,16 +450,19 @@ export class Live {
   };
 
   private async toTestnet(asking = () => {}) {
-    if ((await this.wallet.getChainId()) === bscTestnet.id) return;
+    const there = async () => (await this.wallet.getChainId()) === bscTestnet.id;
+    if (await there()) return;
     asking();
-    try {
-      await this.wallet.switchChain(bscTestnet);
-    } catch (error) {
+    const go = () => this.wallet.switchChain(bscTestnet);
+    const ours = (error: unknown) => {
       if (saidNo(error)) throw error;
+    };
+    await go().catch(async (error) => {
+      ours(error);
       // It does not know the network yet.
-      await this.wallet.addChain({ chain: bscTestnet });
-      await this.wallet.switchChain(bscTestnet);
-    }
+      await this.wallet.addChain({ chain: bscTestnet }).then(go).catch(ours);
+    });
+    if (!(await there())) throw new Error(`${this.name} did not switch to BNB testnet. Add that network in its settings, or use another wallet.`);
   }
 
   /** The desk gives a new wallet a little test BNB, so nobody has to find a faucet first. */
