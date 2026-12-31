@@ -51,6 +51,8 @@ export interface Book {
   /** shielded, and on its way there */
   balance: number;
   arriving: number;
+  /** it has arrived, and the owner's Zcash wallet has not looked yet */
+  unseen?: boolean;
   payments: Payment[];
   wallets: Wallet[];
   /** where new money ends up: 'stay', or the id of a wallet */

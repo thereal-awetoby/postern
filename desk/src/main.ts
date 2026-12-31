@@ -2,9 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createWalletClient, fallback, formatEther, http } from 'viem';
-import written from '../../app/src/network.json' with { type: 'json' };
 import { OTHER_NODES, TEST_NODES } from '../../app/src/lib/hosts.ts';
-import { bscTestnet, connect, type Deployment } from '../../app/src/lib/testnet.ts';
+import { bscTestnet, connect } from '../../app/src/lib/testnet.ts';
 import { DEPLOYING, deployContracts, findContracts, stock } from './contract.ts';
 import { desk } from './desk.ts';
 import { Events } from './events.ts';
@@ -13,6 +12,8 @@ import { Mover } from './mover.ts';
 import { LARGEST } from './quotes.ts';
 import { sender as from } from './send.ts';
 import { RESERVE, Settler } from './settle.ts';
+import { site } from './site.ts';
+import { zcashTool } from './tool.ts';
 import { Walker } from './walker.ts';
 import { Zcash } from './zcash.ts';
 
@@ -21,16 +22,17 @@ const ZEC_FAUCET = 'https://faucet.testnet.valargroup.dev';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-const env = new URL('../.env', import.meta.url);
+const folder = fileURLToPath(new URL('..', import.meta.url));
+const env = `${folder}.env`;
 if (existsSync(env)) process.loadEnvFile(env);
 if (!process.env.DESK_SECRET) {
   process.env.DESK_SECRET = randomBytes(32).toString('hex');
   writeFileSync(env, `DESK_SECRET=${process.env.DESK_SECRET}\n`, { flag: 'a', mode: 0o600 });
-  console.log('Made a secret for the desk in desk/.env. Git leaves it out. Show it to nobody.');
+  console.log('Made a secret for the desk in desk/.env. Git leaves it out. Keep a copy, and show it to nobody.');
 }
-const { DESK_SECRET, PORT = '8787', RPC, ZCASH_TOOL = 'zcash-devtool', ZCASH_DIR = fileURLToPath(new URL('../.zcash', import.meta.url)), ZCASH_SERVER = 'zecrocks', RENDER_EXTERNAL_URL } = process.env;
+const { DESK_SECRET, PORT = '8787', RPC, ZCASH_TOOL, ZCASH_DIR = `${folder}.zcash`, ZCASH_SERVER = 'zecrocks' } = process.env;
 
-/** The last things the desk did. They are on its front page too. */
+/** The last things the desk did. They are on its page too. */
 const said: string[] = [];
 let latest = '';
 const say = (line: string) => {
@@ -61,7 +63,7 @@ const transport = fallback(urls.map((url) => http(url)));
 const wallet = createWalletClient({ account: keys.bnb, chain: bscTestnet, transport });
 const sender = from(client, wallet);
 // The desk's Zcash wallet was first paid after block 4,778,000 on testnet.
-const zcash = new Zcash({ tool: ZCASH_TOOL, dir: ZCASH_DIR, words: keys.zcash, birthday: 4_778_000, server: ZCASH_SERVER });
+const zcash = new Zcash({ dir: ZCASH_DIR, words: keys.zcash, birthday: 4_778_000, server: ZCASH_SERVER });
 
 const holds = async () => formatEther(await client.getBalance({ address: sender.address }));
 let contracts = 'not there yet';
@@ -70,7 +72,7 @@ let zec = 'still reading the chain';
 /** For whoever runs the desk. */
 const page = async () => `Postern test desk
 
-Contracts on BNB testnet, as app/src/network.json takes them
+Contracts on BNB testnet
   ${contracts}
 
 Its address on BNB testnet, and the test BNB there
@@ -85,13 +87,15 @@ Lately
 ${said.map((line) => `  ${line}`).join('\n')}
 `;
 
-const { server, start, busy } = desk({ client, sender, keys, page });
-server.listen(Number(PORT), () => say(`the desk is on port ${PORT}`));
+const built = fileURLToPath(new URL('../../app/dist', import.meta.url));
+const files = existsSync(built) ? site(built) : undefined;
+const { server, start, busy } = desk({ client, sender, keys, page, files });
+server.listen(Number(PORT), () => say(`${files ? 'the site and the desk are' : 'the desk is'} on port ${PORT}`));
 
-const zcashReady = insist('Zcash testnet', () => zcash.start()).then(() => say(`it takes ZEC at ${zcash.address}`));
+const zcashReady = insist('Zcash testnet', async () => zcash.start(ZCASH_TOOL ?? (await zcashTool(folder)))).then(() => say(`it takes ZEC at ${zcash.address}`));
 
 const at = await insist('BNB testnet', async () => {
-  const found = await findContracts(client, keys, (written.contracts as Deployment | null)?.network ?? '');
+  const found = await findContracts(client, keys);
   if (found) return found;
   const needs = DEPLOYING * 2n * (await client.getGasPrice()) + RESERVE;
   if ((await client.getBalance({ address: sender.address })) < needs) {
@@ -151,6 +155,3 @@ void zcashReady.then(async () => {
     await pause(3 * MINUTE);
   }
 });
-
-// Render puts a free server to sleep after 15 minutes without a visitor. Doors have to work while nobody looks.
-if (RENDER_EXTERNAL_URL) setInterval(() => void fetch(RENDER_EXTERNAL_URL).catch(() => {}), 10 * MINUTE);

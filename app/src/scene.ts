@@ -117,6 +117,7 @@ class Scene {
     if (now || still()) {
       Object.assign(this.pose, goal);
       for (const key in goal) this.speed[key as Part] = 0;
+      this.show();
     }
     this.wake();
   }

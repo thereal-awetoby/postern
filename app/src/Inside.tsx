@@ -34,7 +34,7 @@ export function Wallets({ book, asking, onApprove, onSend, onPart }: WalletsProp
         <Row
           picture={<Token name="ZEC" mark="shield" />}
           title="Shielded"
-          note={book.arriving >= 0.01 ? <em>{cash(book.arriving)} on the way</em> : zec(book.balance, book.zec)}
+          note={book.arriving < 0.01 ? zec(book.balance, book.zec) : <em>{book.unseen ? `Open Noir to see ${cash(book.arriving)} in it` : `${cash(book.arriving)} on the way`}</em>}
           end={
             <>
               <b>{cash(book.balance)}</b>
@@ -209,7 +209,7 @@ export function Send({ book, reuse, to, hours, parts, left, others, onTo, onHour
 /** How to get a Zcash address that was never seen before. The page notices when it is there. */
 const NewAddress = ({ seen }: { seen: NonNullable<Reuse> }) => (
   <div className="card list" role="status">
-    <Row picture={<img className="app-icon" src={noir} alt="" />} title="Make a new address in Noir" note="In its Zcash settings">
+    <Row picture={<img className="app-icon" src={noir} alt="" />} title="Make a new address in Noir" note="Under your account name, in Zcash settings">
       <p className="aside">
         Press “Generate new shielded address”. NEAR shows where a refund would go, and right now that is the address {seen === 'door' ? 'on your door, which would tie this wallet to you' : 'you used for another wallet, which would tie the two together'}. Your balance stays the same.
       </p>

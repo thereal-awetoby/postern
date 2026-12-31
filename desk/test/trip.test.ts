@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync } from 'node:zlib';
 import { concat, createPublicClient, createWalletClient, encodeFunctionData, http, pad, parseEther, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
 import { askForQuote, askForReturn, forContract } from '../../app/src/lib/near.ts';
@@ -15,12 +19,16 @@ import { keysFrom } from '../src/keys.ts';
 import { Mover } from '../src/mover.ts';
 import { sender as from } from '../src/send.ts';
 import { GAS, Settler, type Shielded } from '../src/settle.ts';
+import { site } from '../src/site.ts';
 import { Walker } from '../src/walker.ts';
 import type { Note, Payment } from '../src/zcash.ts';
 
 // The whole way out on a private copy of the chain, with the real contracts.
 const contracts = fileURLToPath(new URL('../../contracts', import.meta.url));
 const skip = spawnSync('anvil', ['--version']).error ? 'needs Foundry, see getfoundry.sh' : false;
+
+const folder = mkdtempSync(join(tmpdir(), 'postern-'));
+const SCRIPT = 'open();'.repeat(99);
 
 const free = createServer().listen(0);
 const { port } = free.address() as AddressInfo;
@@ -88,19 +96,26 @@ before(async () => {
 
   // The desk deploys with its first transaction, and finds the contracts again after a restart.
   await done(await deployer.sendTransaction({ to: keys.bnb.address, value: parseEther('0.05') }));
-  assert.equal(await findContracts(client, keys, ''), null);
+  assert.equal(await findContracts(client, keys), null);
   await deployContracts(client, createWalletClient({ account: keys.bnb, chain: bscTestnet, transport }), keys);
   await assert.rejects(deployContracts(client, deployer, keys), /new secret/);
-  at = (await findContracts(client, keys, ''))!;
-  assert.deepEqual(await findContracts(client, keys, at.network), at);
-  assert.equal(await findContracts(client, keysFrom('another desk with a secret of its own'), at.network), null);
-  const { gasUsed } = await client.getTransactionReceipt({ hash: (await client.getBlock({ blockNumber: BigInt(at.since) })).transactions[0] });
+  at = (await findContracts(client, keys))!;
+  assert.equal(await findContracts(client, keysFrom('another desk with a secret of its own')), null);
+  const [hash] = (await client.getBlock({ blockNumber: BigInt(at.since) })).transactions;
+  const { gasUsed } = await client.getTransactionReceipt({ hash });
   assert.ok(gasUsed < DEPLOYING && DEPLOYING < 16_777_216n, 'one transaction can not use more');
+  const { bytecode } = JSON.parse(readFileSync(join(contracts, 'out/TestNetwork.sol/TestNetwork.json'), 'utf8'));
+  assert.ok((await client.getTransaction({ hash })).input.startsWith(bytecode.object), 'the desk compiles what Foundry compiles');
 
   await stock(client, sender, at);
   events = new Events(client, at);
   settler = new Settler({ client, sender, at, events, keys, zcash });
-  const front = desk({ client, sender, keys, page: async () => 'hello', price: async () => 700 });
+  mkdirSync(join(folder, 'site/assets'), { recursive: true });
+  writeFileSync(join(folder, 'secret.html'), 'nobody should read this');
+  writeFileSync(join(folder, 'site/index.html'), '<h1>Postern</h1>');
+  writeFileSync(join(folder, 'site/assets/app.js'), SCRIPT);
+  writeFileSync(join(folder, 'site/assets/app.js.br'), brotliCompressSync(SCRIPT));
+  const front = desk({ client, sender, keys, page: async () => 'hello', files: site(join(folder, 'site')), price: async () => 700 });
   front.start({ at, settler, zcashAddress: () => zcash.address });
   ({ server } = front);
   await new Promise<void>((ready) => server.listen(0, ready));
@@ -111,6 +126,7 @@ before(async () => {
 after(() => {
   server?.close();
   anvil?.kill();
+  rmSync(folder, { recursive: true });
 });
 
 test('a payment to an open door ends up at the address the desk signed', { skip }, async () => {
@@ -277,6 +293,17 @@ test('everyone who is waiting is paid in one Zcash transaction, and one that fai
 
 test('a site can ask where the contracts are', { skip }, async () => {
   assert.deepEqual(await (await fetch(`${service}/network`)).json(), at);
+});
+
+test('the site is at the same address, and nothing around it is', { skip }, async () => {
+  const front = await fetch(service);
+  assert.equal(await front.text(), '<h1>Postern</h1>');
+  assert.equal(front.headers.get('x-frame-options'), 'SAMEORIGIN');
+  const [small, plain] = await Promise.all(['br', 'gzip'].map((takes) => fetch(`${service}/assets/app.js`, { headers: { 'accept-encoding': takes } })));
+  assert.deepEqual([small.headers.get('content-encoding'), plain.headers.get('content-encoding')], ['br', null]);
+  assert.deepEqual([await small.text(), await plain.text()], [SCRIPT, SCRIPT]);
+  assert.equal(await (await fetch(`${service}/desk`)).text(), 'hello');
+  for (const path of ['/assets/app.js.br', '/assets', '/..%2fsecret.html', '/%2e%2e/secret.html', '/secret.html']) assert.equal((await fetch(service + path)).status, 404, path);
 });
 
 test('a new wallet gets gas once', { skip }, async () => {

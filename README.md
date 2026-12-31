@@ -83,7 +83,7 @@ Shielded ZEC breaks the link on chain. But a node, or NEAR, that gets a question
 
 `report.html` lists every request of the site and tests this in the visitor's own browser: which IP addresses an echo service sees, whether both belong to exits in Nym's list, what happens to a request that tries to go around Nym, and how long it all takes. The result can be copied as text.
 
-What Nym does not cover: the connection of the wallet app, links to block explorers, and loading the site itself. On phones the site leaves out most of the packets Nym sends when there is nothing to say, because they add up to about 7 MB a minute.
+What Nym does not cover: the connection of the wallet app, links to block explorers, and loading the site itself. On the test networks the desk sends the site as well, so that one server could compare the times at which someone loads a page and asks something. The live network has no desk. On phones the site leaves out most of the packets Nym sends when there is nothing to say, because they add up to about 7 MB a minute.
 
 ## Limits
 
@@ -103,7 +103,7 @@ npm install
 npm run dev
 ```
 
-Without a desk the app is a tour with sample money. The payout rules, the address checks and "Look up an address" are the real ones.
+This is a tour with sample money. The payout rules, the address checks and "Look up an address" are the real ones. With `VITE_DESK=http://localhost:8787 npm run dev` it works on the test networks, once a desk runs there.
 
 ## Run it on the test networks
 
@@ -112,19 +112,25 @@ NEAR Intents has no test network, so two things stand in there:
 - `TestNetwork.sol` deploys the same contract with test USDT and USDC that anyone can make. Next to it is a second copy with the settings of BNB Chain. Hand that one a quote from NEAR's live service and it accepts NEAR's signature, then stops at the transfer, because the real dollars are not on this network. The site does this under "Try NEAR", and shows that the contract refuses the same quote with one digit changed.
 - `desk` answers with quotes in NEAR's format, signed with a key of its own. It pays out real test ZEC from a shielded wallet, and test dollars for ZEC that comes back. It also gives visitors test money and moves what lands at open doors. Its Zcash wallet has a second account for its own daily trip, which goes the same way as everyone else's.
 
-[Render](https://render.com/deploy?repo=https://github.com/thereal-awetoby/postern) runs both for free, from `render.yaml`. The desk sets itself up. Its front page says which address needs test BNB, how much and where to get it, then it deploys the contracts and the site finds them. With test ZEC in its Zcash wallet it pays out too. Render's free plan is small, so a shielded payment takes about two minutes there.
+The desk serves the site as well, so there is one program to run, at one address. It needs Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12), Node 22.18 or newer and 512 MB of memory:
 
-To run the desk yourself you need [Foundry](https://getfoundry.sh) for the contracts, and the command line wallet of the Zcash developers:
+```
+npm ci
+npm run build
+npm start
+```
+
+Then point a domain with https at port 8787, or a folder of one. `PORT` names another port. People reach the desk through Nym, so nothing in front of it may stop visitors who come from a data center.
+
+The desk sets itself up. Its page at `/desk` says which address needs test BNB, how much and where to get it. Then the desk compiles the contracts and puts them on BNB testnet, and the site finds them. With test ZEC in its Zcash wallet it pays out too.
+
+That wallet is [zcash-devtool](https://github.com/zcash/zcash-devtool), the command line wallet of the Zcash developers, who publish no builds of it. `.github/workflows/zcash.yml` makes them from their source and puts them under Releases, and the desk fetches one when it first starts. On other systems you can make your own:
 
 ```
 cargo install --locked --no-default-features --git https://github.com/zcash/zcash-devtool --rev 952200c305d68a05402a2ae5b5c628ee76e63194
-cd contracts && forge build && cd ..
-npm run desk
 ```
 
-Then start the site with `VITE_DESK=http://localhost:8787 npm run dev`. `desk/Dockerfile` has all of it in one image.
-
-Everything the desk owns is made from one secret, `DESK_SECRET`. If there is none, the desk makes one and keeps it in `desk/.env`, which git leaves out. The desk has no database. What it paid in ZEC is in the memos of its Zcash wallet, and what it paid in dollars is on the test contract, so a desk that lost everything but its secret goes on without paying anyone twice.
+Everything the desk owns is made from one secret, `DESK_SECRET`. If there is none, the desk makes one and keeps it in `desk/.env`, which git leaves out. Keep a copy of that file. The desk has no database. What it paid in ZEC is in the memos of its Zcash wallet, and what it paid in dollars is on the test contract, so a desk that lost everything but its secret goes on without paying anyone twice.
 
 ## Run the tests
 
@@ -134,6 +140,8 @@ npm test
 ```
 
 The contract tests check a signature NEAR published for its own SDK, compare the signed text with the output of that SDK, and compare random signatures with Foundry's. The site's tests use address vectors published by Zcash. The desk's tests start a private chain with Foundry, deploy everything on it, and pay an open door.
+
+The whole trip was also made with the MetaMask 13.61 and Noir Wallet 2.3 extensions in one browser: connecting, the three signatures, a payment, the ZEC arriving in Noir, sending it on, the payout and the proof. That ran on private copies of both networks, with Zebra 8 and lightwalletd under the rules that Zcash testnet has had since block 4,726,000 (NU8). With the Rabby 0.94 extension, connecting, adding the network and the three signatures were tried there too.
 
 ## License
 

@@ -6,8 +6,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { bytesToHex, formatUnits } from 'viem';
 
 interface Setup {
-  /** zcash-devtool, the command line wallet of the Zcash developers */
-  tool: string;
   /** where the wallet keeps its files. They can be lost, and are read from the chain again. */
   dir: string;
   /** the words the wallet is made from */
@@ -50,6 +48,8 @@ export type Account = 'desk' | 'walker';
 /** The desk's own shielded wallet. */
 export class Zcash {
   private readonly setup: Setup;
+  /** the command line wallet of the Zcash developers */
+  private tool = '';
   private last: Promise<unknown> = Promise.resolve();
   /** an address of this wallet with nothing but its shielded part */
   address = '';
@@ -59,7 +59,8 @@ export class Zcash {
   }
 
   /** Makes the wallet from its words if its files are not there, and reads the chain up to now. */
-  async start() {
+  async start(tool: string) {
+    this.tool = tool;
     const { dir, words, birthday, network = ['-n', 'test'] } = this.setup;
     if (!existsSync(join(dir, 'keys.toml'))) {
       await this.run(['restore-mnemonic', '--name', 'desk', '-i', this.identity, '--birthday', String(birthday), ...network, ...this.at], words).catch((error) => {
@@ -159,9 +160,8 @@ export class Zcash {
   }
 
   private now(args: string[], input: string) {
-    const { tool, dir } = this.setup;
     return new Promise<string>((done, failed) => {
-      const child = spawn(tool, ['wallet', '-w', dir, ...args]);
+      const child = spawn(this.tool, ['wallet', '-w', this.setup.dir, ...args]);
       // Proofs are heavy. On a small server the desk has to keep answering meanwhile.
       if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_LOW);
       let [out, err] = ['', ''];

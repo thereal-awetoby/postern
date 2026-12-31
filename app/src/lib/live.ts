@@ -6,8 +6,10 @@ import {
   decodeFunctionData,
   formatUnits,
   getAbiItem,
+  getAddress,
   isAddressEqual,
   maxUint256,
+  numberToHex,
   parseEther,
   parseUnits,
   sha256,
@@ -62,7 +64,7 @@ interface Call {
 const usd = (units: bigint) => Number(formatUnits(units, 18));
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** The desk stands in for NEAR on the test networks. If it is asleep, the first question wakes it up. */
+/** The desk stands in for NEAR on the test networks. */
 async function desk<T>(path: string, body?: object, road = known): Promise<T> {
   const response = await road.fetch(DESK + path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch((error) => {
     throw road.state === 'down' ? error : new Error('The test desk does not answer. Try again in a minute.');
@@ -72,9 +74,25 @@ async function desk<T>(path: string, body?: object, road = known): Promise<T> {
   return answer;
 }
 
+/**
+ * MetaMask lets a page use a network only with the account that was picked for it. So there both are
+ * asked for at once, and a network it does not know yet is added before the account is picked.
+ */
+async function pick({ id, provider }: Found) {
+  const picked = await provider.request({ method: 'eth_accounts' });
+  if (picked.length || !id.startsWith('io.metamask')) return;
+  const caveats = [{ type: 'restrictNetworkSwitching', value: [numberToHex(bscTestnet.id)] }];
+  await provider
+    .request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {}, 'endowment:permitted-chains': { caveats } }] })
+    .catch((error) => (unlessNo(error), createWalletClient({ transport: custom(provider) }).addChain({ chain: bscTestnet })))
+    .catch(unlessNo);
+}
+
 /** Asks a wallet for its address. Without `ask` it only looks whether the wallet said yes before. */
 export const start = plainly(async (found: Found, ask: boolean, onYes?: () => void): Promise<Live | null> => {
-  const accounts = await found.provider.request({ method: ask ? 'eth_requestAccounts' : 'eth_accounts' });
+  if (ask) await pick(found);
+  // MetaMask gives them in small letters, and shows them with capitals like everybody else.
+  const accounts = (await found.provider.request({ method: ask ? 'eth_requestAccounts' : 'eth_accounts' })).map((a) => getAddress(a));
   const owner = accounts.find((a) => !inFront(a));
   if (!owner && ask && accounts.length) throw new Error(`${short(accounts[0])} is one of your private wallets. Pick ${short(inFront(accounts[0])!)} in ${found.name}.`);
   if (!owner) return null;
@@ -110,8 +128,12 @@ export class Live {
   noir: Noir | null = null;
   /** the ZEC in it at the last look, and the payments that have shown up in there */
   private shielded: number | null = null;
+  /** what was sent since Noir last gave another balance. Until it does, it still counts that. */
+  private away = { seen: 0, zec: 0 };
   private gained = 0;
   private readonly landed = new Set<string>();
+  /** since when the desk says that a payment has arrived */
+  private readonly saidDone = new Map<string, number>();
   /** payouts the desk has made, by the memo they were asked for with */
   private readonly paidOut = new Map<string, string>();
   /** the dollars in the owner's other wallets at the last look */
@@ -146,7 +168,7 @@ export class Live {
   /** Reads this address from the chain, and returns what that changes on the page. */
   async read(book: Book): Promise<(b: Book) => Book> {
     const { client, at, owner } = this;
-    // The desk may be slow or asleep, and the other wallets have a road of their own. What they say is
+    // The desk may be slow, and the other wallets have a road of their own. What they say is
     // for the next time. Only without a price there is nothing to show yet.
     const priced = this.askDesk();
     void this.lookApart(book.wallets);
@@ -156,6 +178,9 @@ export class Live {
 
     const { zec, to, paidOut, others } = this;
     const [arrived, arriving] = [true, false].map((yes) => this.gone.filter((p) => this.landed.has(p.id) === yes).reduce((n, p) => n + p.trip!.zec, 0) * zec);
+    // Noir can take minutes to look for new ZEC by itself. It looks at once when its owner opens it.
+    const quiet = (p: Payment) => this.landed.has(p.id) || Date.now() - (this.saidDone.get(p.id) ?? Infinity) > 20_000;
+    const unseen = this.shielded !== null && this.gone.every(quiet);
     const payments = [...this.here, ...this.gone];
     const door: Rules = rules.last === 0n ? empty.door : { open: rules.open, perDay: usd(rules.dailyCap), cost: rules.maxCostBps / 100, auto: !isAddressEqual(rules.keeper, owner), to };
     return (b) => {
@@ -170,8 +195,10 @@ export class Live {
       });
       // What is planned but has not left yet is still in the wallet. It is counted where it is going.
       const planned = total(wallets.flatMap((w) => w.coming.filter((p) => !p.left)));
-      const balance = Math.max(0, (this.shielded === null ? arrived : this.shielded * zec) - planned);
-      return { ...b, address: owner, outside: held.reduce((n, d) => n + usd(d.balance), 0), balance, arriving, payments, wallets, zec, used: usd(rules.used), door, doors: [...this.doors] };
+      // While Noir is locked, it is what came in without what this page has sent on.
+      const spent = wallets.flatMap((w) => [...w.came, ...w.coming]).reduce((n, p) => n + Number(p.left?.quote?.quote.amountInFormatted ?? 0), 0);
+      const balance = Math.max(0, (this.shielded === null ? arrived - spent * zec : this.shielded * zec) - planned);
+      return { ...b, address: owner, outside: held.reduce((n, d) => n + usd(d.balance), 0), balance, arriving, unseen, payments, wallets, zec, used: usd(rules.used), door, doors: [...this.doors] };
     };
   }
 
@@ -302,7 +329,9 @@ export class Live {
   /** Which payments have landed on the private side. Noir knows best. Without it, the desk's word counts. */
   private async lookIn() {
     const before = this.shielded;
-    this.shielded = (await this.noir?.balance()) ?? null;
+    const seen = (await this.noir?.balance()) ?? null;
+    if (seen !== null && seen !== this.away.seen) this.away = { seen, zec: 0 };
+    this.shielded = seen && Math.max(0, seen - this.away.zec);
     if (before !== null && this.shielded !== null) this.gained += Math.max(0, this.shielded - before);
     for (const { id, gone, trip } of this.gone.filter((p) => !this.landed.has(p.id)).reverse()) {
       const seen = this.gained >= trip!.zec * 0.999;
@@ -310,6 +339,7 @@ export class Live {
       // What came before the page was opened, or a while ago, is in the balance already.
       if (seen || (trip!.done && (before === null || Date.now() - gone! > 5 * 60_000))) this.landed.add(id);
       trip!.done ||= seen;
+      if (trip!.done && !this.saidDone.has(id)) this.saidDone.set(id, Date.now());
     }
   }
 
@@ -356,10 +386,10 @@ export class Live {
     for (const [i, dollar] of missing.entries()) {
       tell({ word: `Approve ${dollar.name} in ${name}`, at: i, of });
       const approve: Call = { address: dollar.address, abi: dollarAbi, functionName: 'approve', args: [at.postern, maxUint256] };
-      approved.set(dollar.address, await this.wallet.writeContract(this.mine(approve)));
+      approved.set(dollar.address, await this.allowed(() => this.wallet.writeContract(this.mine(approve))));
     }
     tell({ word: open ? `Sign the new rules in ${name}` : `Open the door in ${name}`, at: of - 1, of });
-    const opened = await this.wallet.writeContract(this.mine(rules));
+    const opened = await this.allowed(() => this.wallet.writeContract(this.mine(rules)));
     tell({ word: 'Waiting for BNB testnet', at: of, of });
     await Promise.all([...approved.values(), opened].map(this.onChain)).finally(() => approved.clear());
   });
@@ -406,6 +436,7 @@ export class Live {
     if (recipient !== address || destinationAsset !== asked.to || quote.quote.amountOut !== String(amount) || !(await this.signed(quote))) throw new Error('That quote is not the one that was asked for.');
     const { depositAddress, depositMemo, amountInFormatted } = quote.quote;
     const txid = await noir.send(depositAddress, amountInFormatted, depositMemo);
+    this.away.zec += Number(amountInFormatted);
     this.nextLook = 0;
     return { left: { txid, memo: depositMemo!, quote }, refund: noir.address };
   });
@@ -413,7 +444,7 @@ export class Live {
   /** Signs what a proof says, with the address people know or with the wallet it is about. */
   prove = plainly(async (claim: Claim, by: 'known' | 'wallet') => {
     const message = textOf(claim);
-    if (by === 'known') return this.wallet.signMessage({ message });
+    if (by === 'known') return this.allowed(() => this.wallet.signMessage({ message }));
     const account = claim.wallet;
     // It can be in the same wallet app as the known address, or in Noir.
     const apps = [this.provider, getNoirWallet()?.ethereum as EIP1193Provider | undefined].filter((p) => !!p);
@@ -433,10 +464,18 @@ export class Live {
   private mine = (call: Call) => ({ ...call, account: this.owner, chain: bscTestnet });
   private try = (call: Call) => this.client.simulateContract(this.mine(call));
 
+  /** A wallet can show this page an address and still not let it be used here. Then it is asked for once more. */
+  private allowed = <T>(use: () => Promise<T>) =>
+    use().catch(async (error) => {
+      if (!hasCode(error, 4100)) throw error;
+      await this.provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+      return use();
+    });
+
   /** Tries the call first, so the wallet never shows one that would fail. Then waits until it is on chain. */
   private async write(call: Call) {
     await this.try(call);
-    await this.onChain(await this.wallet.writeContract(this.mine(call)));
+    await this.onChain(await this.allowed(() => this.wallet.writeContract(this.mine(call))));
   }
 
   private onChain = async (hash: Hash) => {
@@ -454,13 +493,10 @@ export class Live {
     if (await there()) return;
     asking();
     const go = () => this.wallet.switchChain(bscTestnet);
-    const ours = (error: unknown) => {
-      if (saidNo(error)) throw error;
-    };
     await go().catch(async (error) => {
-      ours(error);
+      unlessNo(error);
       // It does not know the network yet.
-      await this.wallet.addChain({ chain: bscTestnet }).then(go).catch(ours);
+      await this.wallet.addChain({ chain: bscTestnet }).then(go).catch(unlessNo);
     });
     if (!(await there())) throw new Error(`${this.name} did not switch to BNB testnet. Add that network in its settings, or use another wallet.`);
   }
@@ -482,9 +518,13 @@ function plainly<A extends unknown[], R>(action: (...args: A) => Promise<R>) {
     });
 }
 
-const saidNo = (error: unknown) => {
-  const code = (e: unknown) => (e as { code?: number }).code === 4001;
+const hasCode = (error: unknown, wanted: number) => {
+  const code = (e: unknown) => (e as { code?: number }).code === wanted;
   return code(error) || (error instanceof BaseError && !!error.walk(code));
+};
+const saidNo = (error: unknown) => hasCode(error, 4001);
+const unlessNo = (error: unknown) => {
+  if (saidNo(error)) throw error;
 };
 
 const refusals: Record<string, string> = {
