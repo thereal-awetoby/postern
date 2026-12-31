@@ -13,11 +13,12 @@ import { LARGEST } from './quotes.ts';
 import { sender as from } from './send.ts';
 import { RESERVE, Settler } from './settle.ts';
 import { site } from './site.ts';
+import { publish } from './source.ts';
 import { zcashTool } from './tool.ts';
 import { Walker } from './walker.ts';
 import { Zcash } from './zcash.ts';
 
-const BNB_FAUCET = 'https://faucet.quicknode.com/bnb/testnet';
+const BNB_FAUCET = 'https://ghostchain.io/faucet/bnb-testnet';
 const ZEC_FAUCET = 'https://faucet.testnet.valargroup.dev';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -110,6 +111,12 @@ at.walker = keys.walker.address;
 contracts = JSON.stringify(at, null, 2).replaceAll('\n', '\n  ');
 say(`the contracts are at ${at.network}`);
 await insist('BNB testnet', () => stock(client, sender, at));
+// A private chain is nobody else's business.
+if (!RPC)
+  void publish(at).then(
+    (given) => given && say(`gave Sourcify the source of ${given} contracts`),
+    (error: Error) => say(`the source of the contracts: ${error.message}`),
+  );
 
 const events = new Events(client, at);
 const settler = new Settler({ client, sender, at, events, keys, zcash, say });

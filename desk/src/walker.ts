@@ -1,7 +1,7 @@
 import { createWalletClient, decodeFunctionData, formatEther, isAddressEqual, maxUint256, parseEther, zeroAddress, type Hex, type PublicClient, type Transport } from 'viem';
 import { askForReturn, type forContract } from '../../app/src/lib/near.ts';
 import { newestText, openWith } from '../../app/src/lib/record.ts';
-import { bscTestnet, dollarAbi, historyOf, posternAbi, rulesOf, type Deployment } from '../../app/src/lib/testnet.ts';
+import { bscTestnet, dollarAbi, ENOUGH, historyOf, posternAbi, rulesOf, type Deployment } from '../../app/src/lib/testnet.ts';
 import { read, textOf, write, type Claim, type In, type Proof } from '../../app/src/proof.ts';
 import type { Keys } from './keys.ts';
 import { sender as from, type Sender } from './send.ts';
@@ -60,7 +60,7 @@ export class Walker {
     const known = keys.walker.address;
     if ((await zcash.spendable()) < SPARE) return null;
 
-    if ((await client.getBalance({ address: known })) < GAS / 2n) await sender.pay(known, GAS);
+    if ((await client.getBalance({ address: known })) < ENOUGH) await sender.pay(known, GAS);
     if ((await client.readContract({ ...usdt, functionName: 'allowance', args: [known, at.postern] })) < maxUint256 / 2n) await own.write({ ...usdt, functionName: 'approve', args: [at.postern, maxUint256] });
     if (!(await rulesOf(client, at.postern, known)).open) await this.open('');
 

@@ -2,11 +2,31 @@
 
 Postern lets a BNB Chain address that people already know keep receiving money without keeping it. The money is swapped into shielded ZEC in the owner's own Zcash wallet. From there it can come back to new BNB Chain wallets with no direct link on chain to the old one.
 
-It runs on the BNB and Zcash test networks.
+It runs on the BNB and Zcash test networks at **[postern.asgaya.org](https://postern.asgaya.org)**.
 
 - `contracts`: the contract that empties the known address
 - `app`: the site. `index.html` is the landing page, `app.html` the app.
 - `desk`: stands in for NEAR's swap service on the test networks, moves what lands at open doors, and makes a whole trip of its own every day
+
+## On the public test networks
+
+| On BNB testnet | |
+|---|---|
+| The contract that empties the known address | [`0x33B568fB275543d1bf792113E83542A8C69a3B55`](https://testnet.bscscan.com/address/0x33B568fB275543d1bf792113E83542A8C69a3B55) |
+| The same with the settings of BNB Chain | [`0x5211b420c917342a03295597ede6E279156bf662`](https://testnet.bscscan.com/address/0x5211b420c917342a03295597ede6E279156bf662) |
+| The check of NEAR's signatures | [`0xA8b60284D2cccC4Ab2B040902B3FBcA25B47Fa66`](https://testnet.bscscan.com/address/0xA8b60284D2cccC4Ab2B040902B3FBcA25B47Fa66) |
+| Test USDT | [`0xd1fEeAF62d92A616b49219E29AD33B71bB6Efcdb`](https://testnet.bscscan.com/address/0xd1fEeAF62d92A616b49219E29AD33B71bB6Efcdb) |
+| Test USDC | [`0xb64E6830231AA04dca7101827530930561F718A9`](https://testnet.bscscan.com/address/0xb64E6830231AA04dca7101827530930561F718A9) |
+| The one that deployed them all | [`0x3FdE0DC70104FAfff5587D6E9C15763A3C26743e`](https://testnet.bscscan.com/address/0x3FdE0DC70104FAfff5587D6E9C15763A3C26743e) |
+
+The first trip there was made by the desk's own test wallet on 31 December 2026, and took just under eight minutes:
+
+1. [15 USDT leave the known address](https://testnet.bscscan.com/tx/0xc2dd5cbe0e76df77f01070e9fec7c912272f1dd01803c7ece72781b199a840ef)
+2. [0.01392222 ZEC arrive in the owner's Zcash wallet](https://testnet.zcashexplorer.app/transactions/675221528c74cdc71bd4c576eca9998e74676ca1d0cfa6462fe1981b596dc139)
+3. [0.00951831 ZEC go back](https://testnet.zcashexplorer.app/transactions/02d3f7a5f4ed6ffef5ea2cb6d002379c783aa8d1d9558a401123dbde3a00eb4e)
+4. [10 USDT arrive in a wallet that was never used before](https://testnet.bscscan.com/tx/0xb514fe8ba625be8f266208f4c62120e378dbae116623f0dd05c1aba976f65bbd)
+
+Zcash shows neither the amounts nor the addresses of the two in the middle. Every day there is a new trip, and [the site checks its proof](https://postern.asgaya.org/proof.html?ours) in your browser.
 
 ## How money goes in
 
@@ -122,7 +142,7 @@ npm start
 
 Then point a domain with https at port 8787, or a folder of one. `PORT` names another port. People reach the desk through Nym, so nothing in front of it may stop visitors who come from a data center.
 
-The desk sets itself up. Its page at `/desk` says which address needs test BNB, how much and where to get it. Then the desk compiles the contracts and puts them on BNB testnet, and the site finds them. With test ZEC in its Zcash wallet it pays out too.
+The desk sets itself up. Its page at `/desk` says which address needs test BNB, how much and where to get it. Then the desk compiles the contracts, puts them on BNB testnet and hands their source to [Sourcify](https://sourcify.dev), and the site finds them. With test ZEC in its Zcash wallet it pays out too.
 
 That wallet is [zcash-devtool](https://github.com/zcash/zcash-devtool), the command line wallet of the Zcash developers, who publish no builds of it. `.github/workflows/zcash.yml` makes them from their source and puts them under Releases, and the desk fetches one when it first starts. On other systems you can make your own:
 

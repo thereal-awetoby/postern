@@ -10,7 +10,6 @@ import {
   isAddressEqual,
   maxUint256,
   numberToHex,
-  parseEther,
   parseUnits,
   sha256,
   toBytes,
@@ -32,15 +31,13 @@ import { contracts, DESK } from './network';
 import { getNoirWallet } from '@noir-wallet/sdk';
 import { connectNoir, type Noir } from './noir';
 import { apart, known } from './roads';
-import { blockNow, bnbOf, bscTestnet, connect, dollarAbi, eventsBetween, historyOf, posternAbi, rulesOf, signatureAbi, STRETCH, type Deployment } from './testnet.ts';
+import { blockNow, bnbOf, bscTestnet, connect, dollarAbi, ENOUGH, eventsBetween, historyOf, posternAbi, rulesOf, signatureAbi, STRETCH, type Deployment } from './testnet.ts';
 import type { Found } from './wallets';
 
 /** How far back to look for who paid, which is about five hours on BNB Chain. */
 const LOOK = 40_000n;
 /** Older events are read this many at a time, so a long history does not hold up the page. */
 const PART = 8;
-/** Enough BNB for the first signatures. */
-const GAS = parseEther('0.0003');
 const CENT = parseUnits('0.01', 18);
 
 export interface Task {
@@ -503,10 +500,17 @@ export class Live {
 
   /** The desk gives a new wallet a little test BNB, so nobody has to find a faucet first. */
   private async fuel() {
-    const has = async () => (await bnbOf(this.client, this.owner)) >= GAS;
-    if (await has()) return;
-    await desk('/gas', { to: this.owner });
-    for (let i = 0; i < 20 && !(await has()); i++) await pause(700);
+    const has = () => bnbOf(this.client, this.owner);
+    const had = await has();
+    if (had >= ENOUGH) return;
+    try {
+      await desk('/gas', { to: this.owner });
+    } catch (error) {
+      // The little there is may do. If not, the wallet says so.
+      if (had) return;
+      throw error;
+    }
+    for (let i = 0; i < 20 && (await has()) < ENOUGH; i++) await pause(700);
   }
 }
 

@@ -20,9 +20,11 @@ interface Setup {
   say?: (line: string) => void;
 }
 
-/** Enough BNB to open a door and more on testnet, and what the desk keeps for its own transactions. */
+/** The BNB that someone gets who opens a door, and a new wallet that only has to send dollars on. */
 export const GAS = parseEther('0.0005');
-export const RESERVE = parseEther('0.005');
+export const LITTLE = parseEther('0.0001');
+/** What the desk keeps for its own transactions. */
+export const RESERVE = parseEther('0.002');
 
 /** The most payments in one Zcash transaction, and more than enough for its fee. */
 const TOGETHER = 10;
@@ -124,7 +126,7 @@ export class Settler {
       say?.(`paid out ${quote.dollars} ${quote.token} in ${hash}`);
       // A wallet nobody has paid gas for could not spend this.
       const [theirs, mine] = await Promise.all([client.getBalance({ address: quote.to }), client.getBalance({ address: sender.address })]);
-      if (theirs < GAS / 2n && mine > RESERVE) await sender.pay(quote.to, GAS);
+      if (theirs < LITTLE / 2n && mine > RESERVE) await sender.pay(quote.to, LITTLE);
     }
   }
 

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { isAddress } from 'viem';
 import { Badge, Row } from './Controls';
 import { Figure } from './Figure';
@@ -38,6 +39,11 @@ export function Own({ look, onLook, account, onAccount }: Props) {
       onLook({ at: 'failed', address });
     }
   };
+  // Whoever gets Nym to try again does not have to ask again.
+  const again = look.at === 'failed' && known.state === 'opening';
+  useEffect(() => {
+    if (look.at === 'failed' && again) void read(look.address);
+  }, [again]);
 
   return (
     <>
@@ -67,7 +73,7 @@ export function Own({ look, onLook, account, onAccount }: Props) {
       </div>
       {look.at === 'start' && <p className="hint">See what your own address gives away. This reads BNB Chain, and nothing is stored.</p>}
       {look.at === 'reading' && <p className="hint">{way.state === 'opening' || way.state === 'slow' ? 'Connecting through Nym first. That can take half a minute.' : `Reading ${short(look.address)} from BNB Chain`}</p>}
-      {look.at === 'failed' && (
+      {look.at === 'failed' && way.state !== 'down' && (
         <p className="hint">
           BNB Chain did not answer.
           <button className="small-button" onClick={() => read(look.address)}>

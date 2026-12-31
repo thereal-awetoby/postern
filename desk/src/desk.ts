@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import { getAddress, isAddress, parseEther, type Address, type PublicClient } from 'viem';
 import { ZEC } from '../../app/src/lib/near.ts';
-import { dollarAbi, posternAbi, type Deployment } from '../../app/src/lib/testnet.ts';
+import { dollarAbi, ENOUGH, posternAbi, type Deployment } from '../../app/src/lib/testnet.ts';
 import type { Keys } from './keys.ts';
 import { zecPrice } from './price.ts';
 import { answer, readMemo, Refused } from './quotes.ts';
@@ -104,8 +104,8 @@ export function desk({ client, sender, keys, page, files, price = zecPrice }: Se
       /** A little BNB for gas, so nobody has to find a faucet first. */
       'POST /gas': async (body) => {
         const to = forGas(body);
-        if ((await balance(to)) >= GAS / 2n) return {};
-        if ((await balance(sender.address)) < RESERVE) throw new Refused('The desk is out of test BNB. A faucet has more.');
+        if ((await balance(to)) >= ENOUGH) return {};
+        if ((await balance(sender.address)) < RESERVE) throw new Refused('The desk is out of test BNB. ghostchain.io has a faucet.');
         return { hash: await sender.pay(to, GAS) };
       },
 

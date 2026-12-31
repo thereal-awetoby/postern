@@ -1,3 +1,5 @@
+import picture from './wall.webp';
+
 /**
  * The wall on the landing page: plaster in daylight, a door in it, and the light behind the door.
  *
@@ -179,7 +181,7 @@ export class Wall {
   /** how far the picture is from the eye, in pixels */
   lens = 1;
 
-  /** Throws when WebGL is not there. The stylesheet has a still version for that. */
+  /** Throws when WebGL is not there. The picture below is for that. */
   constructor(private canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
     if (!gl) throw new Error('no WebGL');
@@ -226,5 +228,28 @@ export class Wall {
     gl.uniform1f(at.dark, dark);
     gl.uniform1f(at.flare, flare);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}
+
+/**
+ * The same wall where there is no WebGL: a picture made with the shader above, with the door a
+ * little open. The door is 200 wide in it, and the middle of its foot is at 1800, 1600.
+ */
+export class Picture {
+  private img = Object.assign(new Image(), { src: picture, className: 'wall', alt: '' });
+
+  constructor(canvas: HTMLCanvasElement) {
+    canvas.replaceWith(this.img);
+  }
+
+  get lens() {
+    return this.img.parentElement!.clientHeight * 1.15;
+  }
+
+  fit() {}
+
+  draw(_: number, { x, y, unit }: View) {
+    const k = unit / 200;
+    this.img.style.transform = `translate(${x - 1800 * k}px, ${y + EYE * unit - 1600 * k}px) scale(${k})`;
   }
 }

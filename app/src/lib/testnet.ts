@@ -1,4 +1,4 @@
-import { createPublicClient, defineChain, fallback, getContract, http, isAddressEqual, parseAbi, parseEventLogs, type Address, type PublicClient } from 'viem';
+import { createPublicClient, defineChain, fallback, getContract, http, isAddressEqual, parseAbi, parseEther, parseEventLogs, type Address, type PublicClient } from 'viem';
 import { TEST_NODES } from './hosts.ts';
 
 export const bscTestnet = defineChain({
@@ -72,6 +72,9 @@ export const networkAbi = parseAbi([
   'function paidIn(address payer, bytes32 what) view returns (uint256)',
   'function pay(address dollar, address to, uint256 value, bytes32 what)',
 ]);
+
+/** Enough BNB to open a door on testnet, even with a wallet that pays ten times the usual price for gas. */
+export const ENOUGH = parseEther('0.0003');
 
 /** Where everything is. It never changes, so it can be written down. */
 export interface Deployment {

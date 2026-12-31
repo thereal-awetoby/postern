@@ -36,7 +36,7 @@ export const flows: Flow[] = [
   { what: 'The files of this site', to: location.host, way: 'Direct', why: 'They are what starts Nym.' },
   { what: 'Requests of the test desk itself', to: 'both test networks', way: 'Direct', why: `It is a server that stands in for NEAR. ${ours}` },
   { what: 'Requests your wallet makes', to: 'servers of its own', way: 'Direct', why: 'A page cannot reach into a wallet. The wallet sends what you sign.' },
-  { what: 'Links to a block explorer', to: 'testnet.bscscan.com, testnet.zecblock.com', way: 'Direct', why: 'They open in a tab of their own, and only when you tap one.' },
+  { what: 'Links to a block explorer', to: 'testnet.bscscan.com, testnet.zcashexplorer.app', way: 'Direct', why: 'They open in a tab of their own, and only when you tap one.' },
   { what: 'The other half of this test', to: 'the services in it', way: 'Direct', why: 'There has to be something to compare with. Only this page does that.' },
 ];
 
