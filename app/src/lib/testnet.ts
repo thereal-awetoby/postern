@@ -93,6 +93,8 @@ export interface Deployment {
   walker?: Address;
   /** what one ZEC cost when the page was loaded */
   zec?: number;
+  /** the kind of confidential quote the desk can get from NEAR's live service, if it has a key for that */
+  confidential?: string;
 }
 
 /** Everything about the test network hangs off one contract. */

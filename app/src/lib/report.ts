@@ -24,7 +24,7 @@ export interface Flow {
 export const flows: Flow[] = [
   { what: 'Door, balance and history of the known address', to: hosts(TEST_NODES), way: 'Route 1' },
   { what: 'Quotes, test money and progress on the way in', to: desk, way: 'Route 1' },
-  { what: 'A live quote from NEAR, for the contract to check', to: host(NEAR), way: 'Route 1' },
+  { what: 'A live quote from NEAR, for the contract to check', to: DESK ? `${desk}, which has a key for NEAR, or ${host(NEAR)}` : host(NEAR), way: 'Route 1' },
   { what: 'Looking up an address', to: hosts(LIVE_NODES), way: 'Route 1' },
   { what: 'Balances of the other wallets, and the signature under a quote for the way back', to: hosts(OTHER_NODES), way: 'Route 2' },
   { what: 'Quotes and progress on the way back', to: desk, way: 'Route 2' },
@@ -37,7 +37,7 @@ export const flows: Flow[] = [
   { what: 'The list of Nym nodes', to: host(NYM), way: 'Direct', why: 'Nym needs it before it can carry anything.' },
   { what: 'The packets for Nym', to: 'one gateway per route, over wss', way: 'Direct', why: 'This is the way into Nym. The gateway sees you, but not what you ask, or whom.' },
   { what: 'The files of this site, one of which has the addresses of the contracts', to: location.host, way: 'Direct', why: 'They are what starts Nym.' },
-  { what: 'Requests of the test desk itself', to: 'both test networks', way: 'Direct', why: `It is a server that stands in for NEAR. ${ours}` },
+  { what: 'Requests of the test desk itself', to: 'both test networks, and NEAR', way: 'Direct', why: `It is a server that stands in for NEAR. ${ours}` },
   { what: 'Requests your wallet makes', to: 'servers of its own', way: 'Direct', why: 'A page cannot reach into a wallet. The wallet sends what you sign.' },
   { what: 'Links to a block explorer', to: 'testnet.bscscan.com, testnet.zcashexplorer.app', way: 'Direct', why: 'They open in a tab of their own, and only when you tap one.' },
   { what: 'The other half of this test', to: 'the services in it', way: 'Direct', why: 'There has to be something to compare with. Only this page does that.' },

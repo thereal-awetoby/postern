@@ -31,7 +31,7 @@ Zcash shows neither the amounts nor the addresses of the two in the middle. Ever
 ## How money goes in
 
 1. The owner opens a door with one shielded Zcash address, a limit on what a swap may cost, and a daily cap on tokens.
-2. NEAR Intents signs a quote: send 25 USDT to this deposit address, and that Zcash address receives the ZEC.
+2. NEAR Intents signs a quote for a confidential swap: send 25 USDT to this deposit address, and that Zcash address receives the ZEC.
 3. The quote is handed to the contract. The contract writes the quote out again from its own values, checks NEAR's signature on it, checks the owner's rule, and sends the tokens to that deposit address.
 
 Whoever hands in the quote cannot change where the money goes. USDT and USDC that arrive later can follow without another signature, because the owner approved the contract once. BNB cannot be approved that way, so the owner sends it in one tap.
@@ -42,12 +42,32 @@ Every event names the block of the owner's event before it. The site starts from
 
 The door leads into one private balance: shielded ZEC in a wallet only the owner holds. From there each payout goes to whichever BNB Chain wallet the owner picks.
 
-1. The site asks for a quote for an exact amount: 10 USDT for this wallet.
+1. The site asks for a confidential quote for an exact amount: 10 USDT for this wallet.
 2. It checks that the quote is the one it asked for, and asks the contract whether the signature is good.
 3. The owner sends the ZEC from their Zcash wallet, with the quote's memo.
 4. The 10 USDT arrive in the new wallet, with a little BNB for gas if it has none.
 
 To use another Zcash wallet, the owner opens the door again with its address.
+
+## Confidential swaps
+
+NEAR lists every ordinary swap for anyone to read: how much, when, which wallet it paid and where a refund would go. Postern asks for confidential swaps, on the way in and on the way back. Those settle on a private chain of NEAR's and are not on the list.
+
+On the way in there is little to hide. The contract checks the quote on BNB Chain, so the amount and the door's Zcash address are in that transaction. On the way back it matters. With an ordinary swap the list would say which wallet got how many dollars for ZEC, and when. With a confidential one anyone can still see dollars reach a wallet, and ZEC reach an address of NEAR's, but not that these two are one swap.
+
+NEAR's documentation warns that such a pair can often be put together again, because its two halves are close in time and value. Whoever does that here finds shielded ZEC behind them, and that is where the trail stops. The two ends that matter, the known address and the new wallet, are never in the same swap. Between them is a balance in the owner's own Zcash wallet, for as long as the owner likes, and it comes back in other amounts at other times.
+
+What this adds can be counted, because both sides are public. These are the numbers of the afternoon of 31 December 2026, up to 17:18 UTC:
+
+| Someone looks for the money that came back | after an ordinary swap | after a confidential one |
+|---|---|---|
+| where | [NEAR's list](https://explorer.near-intents.org/?fromChainId=zec&toChainId=bsc), from Zcash to BNB Chain | everything that [NEAR's contract](https://bscscan.com/address/0x073c8a225c8cf9d3f9157f5c1a1dbe02407f5720) pays out on BNB Chain |
+| how many | 18 swaps in two and a half hours, 7 an hour | 240 payments of USDT or USDC in 75 minutes, 190 an hour |
+| what each one says | the wallet, the amount, the time, and that it was ZEC | the wallet, the amount and the time |
+
+No two of the 18 were within 3% of each other in the same token, so the size alone leads to one line. Of the 240, two were within 1.5% of $600. So size and time still narrow it down. That is why the site warns about an amount that fits what came in, and can wait up to three days before it sends.
+
+NEAR gives confidential quotes only to partners, who have a key, and signs them the same way as ordinary ones, so the contract takes them as it is. A key in a web page would be anyone's. So the desk keeps it and passes the question on, and it does that for nothing but confidential swaps between ZEC and BNB Chain. "Try NEAR", in the rules of an open door, gets such a quote from NEAR's live service and has the contract on BNB testnet check who signed it.
 
 ## What the contract refuses
 
@@ -68,8 +88,8 @@ To use another Zcash wallet, the owner opens the door again with its address.
 - Parts for one wallet keep an hour away from parts for another.
 - The site says so when a payout is close to a payment that came in, and when the wallet it goes to has paid the known address or was used before.
 - It refuses to send anything back to the known address.
-- NEAR shows where every swap would refund to. So a payout never takes the Zcash address of the door, nor one that another wallet's payouts have used. The site asks for a fresh one, which Noir Wallet makes in its settings. The balance stays the same.
-- NEAR also shows which site asked for a swap. The site gives its name on the way in, and leaves it out on the way back.
+- NEAR itself sees where a refund would go. So a payout never takes the Zcash address of the door, nor one that another wallet's payouts have used. The site asks for a fresh one, which Noir Wallet makes in its settings. The balance stays the same.
+- NEAR also sees which site asked for a swap. The site gives its name on the way in, and leaves it out on the way back.
 - If one of the owner's private wallets is on top in the wallet app, the site does not take it for the known address and ask about both in one place.
 
 ## Showing one person where money came from
@@ -102,16 +122,23 @@ Shielded ZEC breaks the link on chain. But a node, or NEAR, that gets a question
 - Route 2 asks at times of its own, so that the times do not tie it to route 1.
 - An exit that stops answering is given up, and the site goes on through another one about 25 seconds later.
 
-Through Nym a small answer takes 0.6 to 0.8 seconds, but the first one from a service takes many times as long, because the look-up of its name and the TLS handshake cross the mixnet too. Nym's client keeps one connection to each service. So a route asks a service one thing at a time, and it says hello to its node before there is anything to ask. That question is the same for everyone, and the second route opens at a random time, not when a payment comes in. The very first one goes to 1.1.1.1, which tells the route its exit's address and then looks up the other names over the same connection. A whole trip gets by with about six connections that way.
+Through Nym a small answer takes 0.7 to 0.9 seconds, but the first one from a service takes three or more, because the look-up of its name and the TLS handshake cross the mixnet too. Nym's client keeps one connection to each service. So a route asks a service one thing at a time, and it says hello to its node before there is anything to ask. That question is the same for everyone, and the second route opens at a random time, not when a payment comes in. The very first one goes to 1.1.1.1, which tells the route its exit's address and then looks up the other names over the same connection. A whole trip gets by with about six connections that way.
 
 `report.html` lists every request of the site and tests this in the visitor's own browser: which IP addresses an echo service sees, whether both belong to exits in Nym's list, what happens to a request that tries to go around Nym, and how long it all takes. The result can be copied as text. On 31 December 2026 it ran on an iPhone, over the real Nym network:
 
 | Test | Result |
 |---|---|
-| Address seen on route 1 | 103.167.151.155, an exit in Nym's list |
-| Address seen on route 2 | 84.247.170.158, another exit in Nym's list |
+| Address seen on route 1 | 80.190.86.162, an exit in Nym's list |
+| Address seen on route 2 | 13.140.190.166, another exit in Nym's list |
 | Address seen without Nym | the visitor's own, different from both |
 | `fetch` to all services, and `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon` and an image to one of them, without Nym | all blocked by the browser |
+
+| Seconds until the answer | Route | First through Nym | Later through Nym | Without Nym |
+|---|---|---|---|---|
+| Latest block, from PublicNode | 1 | 3.2 | 0.7 | 0.2 |
+| Latest block, from BNB Chain | 2 | 3.6 | 0.7 | 0.2 |
+| All prices, from NEAR | 1 | 6.0 | 2.5 | 0.1 |
+| All prices, from the desk | 2 | 2.9 | 0.9 | 0.2 |
 
 What Nym does not cover: the connection of the wallet app, links to block explorers, and loading the site itself. On the test networks the desk sends the site as well, so that one server could compare the times at which someone loads a page and asks something. The live network has no desk. On phones the site leaves out most of the packets Nym sends when there is nothing to say, because they add up to about 7 MB a minute.
 
@@ -119,7 +146,9 @@ What Nym does not cover: the connection of the wallet app, links to block explor
 
 - There is no admin. The token list, the sanctions list and NEAR's signing key are fixed when the contract is deployed. If NEAR changes its key, moves stop and a new deployment is needed.
 - A stolen NEAR key could take the daily cap from an open door each UTC day until its owner closes it.
-- NEAR sees the addresses and amounts of every quote it signs, and it can refuse one.
+- NEAR sees the addresses and amounts of every quote it signs, confidential or not, and it can refuse one.
+- NEAR's signature does not say whether a swap is confidential, so the contract cannot insist on it. Whoever starts a move could hand in an ordinary quote. The money would arrive in the same place, but the swap would be on NEAR's list.
+- NEAR takes ZEC at a transparent address. So on the live network anyone can see how much arrives there and when, but not who sent it. The desk on the test networks takes it at a shielded one.
 - The site remembers the owner's wallets in the browser it runs in, and nowhere else. Whoever can use that browser can see them.
 - The door's Zcash address is public. It should not be used for another door.
 - Listed tokens other than BNB must be dollar stablecoins with 18 decimals, because one daily cap covers them all.
@@ -152,7 +181,7 @@ npm start
 
 Then point a domain with https at port 8787, or a folder of one. `PORT` names another port. People reach the desk through Nym, so nothing in front of it may stop visitors who come from a data center.
 
-The desk sets itself up. Its page at `/desk` says which address needs test BNB, how much and where to get it. Then the desk compiles the contracts, puts them on BNB testnet and hands their source to [Sourcify](https://sourcify.dev), and the site finds them. With test ZEC in its Zcash wallet it pays out too.
+The desk sets itself up. Its page at `/desk` says which address needs test BNB, how much and where to get it. Then the desk compiles the contracts, puts them on BNB testnet and hands their source to [Sourcify](https://sourcify.dev), and the site finds them. With test ZEC in its Zcash wallet it pays out too. With `NEAR_KEY` in `desk/.env`, a key from [NEAR's partner portal](https://partners.near-intents.org), "Try NEAR" gets confidential quotes. Without one it gets ordinary ones.
 
 That wallet is [zcash-devtool](https://github.com/zcash/zcash-devtool), the command line wallet of the Zcash developers, who publish no builds of it. `.github/workflows/zcash.yml` makes them from their source and puts them under Releases, and the desk fetches one when it first starts. On other systems you can make your own:
 
@@ -160,7 +189,7 @@ That wallet is [zcash-devtool](https://github.com/zcash/zcash-devtool), the comm
 cargo install --locked --no-default-features --git https://github.com/zcash/zcash-devtool --rev 952200c305d68a05402a2ae5b5c628ee76e63194
 ```
 
-Everything the desk owns is made from one secret, `DESK_SECRET`. If there is none, the desk makes one and keeps it in `desk/.env`, which git leaves out. Keep a copy of that file. The desk has no database. What it paid in ZEC is in the memos of its Zcash wallet, and what it paid in dollars is on the test contract, so a desk that lost everything but its secret goes on without paying anyone twice.
+Everything the desk owns is made from one secret, `DESK_SECRET`. If there is none, the desk makes one and keeps it in `desk/.env`, which git leaves out. Keep a copy of that file. The desk has no database. What it paid in ZEC is in the memos of its Zcash wallet, and what it paid in dollars is on the test contract, so a desk that lost everything but its secret goes on without paying anyone twice. All it writes down is how far it has read BNB testnet, in a file next to that wallet, because most public nodes give no more than 100 blocks at a time. `/desk` says how far it is, and what went wrong lately.
 
 ## Run the tests
 

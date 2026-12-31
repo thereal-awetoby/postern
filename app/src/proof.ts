@@ -108,7 +108,8 @@ export const write = (proof: Proof) => JSON.stringify({ postern: 'proof', ...pro
 
 const word = (v: unknown, most = 200): v is string => typeof v === 'string' && v.length > 0 && v.length <= most;
 const size = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e15;
-const plain = (o: object) => Object.values(o).every((v) => ['string', 'number', 'boolean'].includes(typeof v) && String(v).length < 2000);
+/** NEAR's own answers have an empty list in them. */
+const plain = (o: object) => Object.values(o).every((v) => (['string', 'number', 'boolean'].includes(typeof v) || (Array.isArray(v) && !v.length)) && String(v).length < 2000);
 /** Everything in it is a plain value, and it has the numbers and the signature that the contract needs. */
 const whole = (quote: SignedQuote) => {
   const { r, s } = forContract(quote, zeroAddress);
