@@ -91,6 +91,8 @@ export interface Deployment {
   since: number;
   /** a wallet of the desk's own that makes a whole trip every day, for anyone to look at */
   walker?: Address;
+  /** what one ZEC cost when the page was loaded */
+  zec?: number;
 }
 
 /** Everything about the test network hangs off one contract. */

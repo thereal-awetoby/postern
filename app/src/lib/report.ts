@@ -1,6 +1,7 @@
-import { ECHOES, LIVE_NODES, NEAR, NYM, OTHER_NODES, TEST_NODES } from './hosts.ts';
+import { ECHOES, LIVE_NODES, NEAR, NYM, OTHER_NODES, RESOLVERS, TEST_NODES, TRACE } from './hosts.ts';
 import { DESK } from './network';
-import { apart, known, PHONE } from './roads';
+import { apart, known } from './roads';
+import { PHONE } from './tunnel.ts';
 
 const host = (url: string) => new URL(url).host;
 const hosts = (urls: string[]) => urls.map(host).join(', ');
@@ -29,11 +30,13 @@ export const flows: Flow[] = [
   { what: 'Quotes and progress on the way back', to: desk, way: 'Route 2' },
   { what: 'The payments in a proof someone sent you', to: hosts(TEST_NODES), way: 'Route 1' },
   { what: 'The payouts in that proof, and the signatures under their quotes', to: hosts(OTHER_NODES), way: 'Route 2' },
-  { what: 'Which IP address the others see', to: hosts(ECHOES), way: 'Both routes' },
-  { what: 'The names of all these services', to: '9.9.9.9, or else 1.1.1.1 and 8.8.8.8', way: 'Both routes' },
+  { what: 'A first hello to the node, the same for everyone', to: host(TEST_NODES[0]), way: 'Route 1' },
+  { what: 'The same hello for the other wallets', to: host(OTHER_NODES[0]), way: 'Route 2' },
+  { what: 'Which IP address the others see', to: hosts([TRACE, ...ECHOES]), way: 'Both routes' },
+  { what: 'The names of all these services', to: hosts(RESOLVERS), way: 'Both routes' },
   { what: 'The list of Nym nodes', to: host(NYM), way: 'Direct', why: 'Nym needs it before it can carry anything.' },
   { what: 'The packets for Nym', to: 'one gateway per route, over wss', way: 'Direct', why: 'This is the way into Nym. The gateway sees you, but not what you ask, or whom.' },
-  { what: 'The files of this site', to: location.host, way: 'Direct', why: 'They are what starts Nym.' },
+  { what: 'The files of this site, one of which has the addresses of the contracts', to: location.host, way: 'Direct', why: 'They are what starts Nym.' },
   { what: 'Requests of the test desk itself', to: 'both test networks', way: 'Direct', why: `It is a server that stands in for NEAR. ${ours}` },
   { what: 'Requests your wallet makes', to: 'servers of its own', way: 'Direct', why: 'A page cannot reach into a wallet. The wallet sends what you sign.' },
   { what: 'Links to a block explorer', to: 'testnet.bscscan.com, testnet.zcashexplorer.app', way: 'Direct', why: 'They open in a tab of their own, and only when you tap one.' },

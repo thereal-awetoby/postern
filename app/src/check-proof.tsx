@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { formatUnits } from 'viem';
 import { Badge, Proof as Link, Row } from './Controls';
 import { Icon } from './Icon';
-import { contracts } from './lib/network';
+import { contracts, DESK, prepare } from './lib/network';
 import { askChain, type Facts } from './lib/proven';
 import { newestText } from './lib/record';
 import { DIRECT, goDirect, known as road, useRoads } from './lib/roads';
@@ -237,4 +237,5 @@ function Result({ proof, signers, facts }: Checked) {
   );
 }
 
+if (DESK) prepare();
 createRoot(document.getElementById('root')!).render(<CheckProof />);

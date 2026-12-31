@@ -146,7 +146,7 @@ export class Live {
     readonly owner: Address,
     private readonly at: Deployment,
   ) {
-    [this.id, this.name, this.icon, this.provider] = [id, name, icon, provider];
+    [this.id, this.name, this.icon, this.provider, this.zec] = [id, name, icon, provider, at.zec ?? 0];
     this.wallet = createWalletClient({ account: owner, chain: bscTestnet, transport: custom(provider) });
   }
 
@@ -166,8 +166,8 @@ export class Live {
   async read(book: Book): Promise<(b: Book) => Book> {
     const { client, at, owner } = this;
     // The desk may be slow, and the other wallets have a road of their own. What they say is
-    // for the next time. Only without a price there is nothing to show yet.
-    const priced = this.askDesk();
+    // for the next time. Only without a price there is nothing to show yet, and the chain waits.
+    const priced = pause(this.zec ? 500 : 0).then(() => this.askDesk());
     void this.lookApart(book.wallets);
     const [rules, held, block] = await Promise.all([rulesOf(client, at.postern, owner), this.hold(), blockNow(client)]);
     await this.catchUp(rules.last);

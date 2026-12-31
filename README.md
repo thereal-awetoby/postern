@@ -100,8 +100,18 @@ Shielded ZEC breaks the link on chain. But a node, or NEAR, that gets a question
 - The page cannot connect to anything. Its Content Security Policy has no `connect-src`, so a request that forgets about Nym is stopped by the browser. Only the hidden frames can reach out, to Nym's list of nodes and over `wss` to a gateway.
 - If Nym cannot be reached, nothing is sent. Whoever wants to go on anyway gets `direct.html`, which is the same app without Nym and says so all the time. The page that checks a proof asks first, because a bank may well block Nym.
 - Route 2 asks at times of its own, so that the times do not tie it to route 1.
+- An exit that stops answering is given up, and the site goes on through another one about 25 seconds later.
 
-`report.html` lists every request of the site and tests this in the visitor's own browser: which IP addresses an echo service sees, whether both belong to exits in Nym's list, what happens to a request that tries to go around Nym, and how long it all takes. The result can be copied as text.
+Through Nym a small answer takes 0.6 to 0.8 seconds, but the first one from a service takes many times as long, because the look-up of its name and the TLS handshake cross the mixnet too. Nym's client keeps one connection to each service. So a route asks a service one thing at a time, and it says hello to its node before there is anything to ask. That question is the same for everyone, and the second route opens at a random time, not when a payment comes in. The very first one goes to 1.1.1.1, which tells the route its exit's address and then looks up the other names over the same connection. A whole trip gets by with about six connections that way.
+
+`report.html` lists every request of the site and tests this in the visitor's own browser: which IP addresses an echo service sees, whether both belong to exits in Nym's list, what happens to a request that tries to go around Nym, and how long it all takes. The result can be copied as text. On 31 December 2026 it ran on an iPhone, over the real Nym network:
+
+| Test | Result |
+|---|---|
+| Address seen on route 1 | 103.167.151.155, an exit in Nym's list |
+| Address seen on route 2 | 84.247.170.158, another exit in Nym's list |
+| Address seen without Nym | the visitor's own, different from both |
+| `fetch` to all services, and `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon` and an image to one of them, without Nym | all blocked by the browser |
 
 What Nym does not cover: the connection of the wallet app, links to block explorers, and loading the site itself. On the test networks the desk sends the site as well, so that one server could compare the times at which someone loads a page and asks something. The live network has no desk. On phones the site leaves out most of the packets Nym sends when there is nothing to say, because they add up to about 7 MB a minute.
 
@@ -162,6 +172,8 @@ npm test
 The contract tests check a signature NEAR published for its own SDK, compare the signed text with the output of that SDK, and compare random signatures with Foundry's. The site's tests use address vectors published by Zcash. The desk's tests start a private chain with Foundry, deploy everything on it, and pay an open door.
 
 The whole trip was also made with the MetaMask 13.61 and Noir Wallet 2.3 extensions in one browser: connecting, the three signatures, a payment, the ZEC arriving in Noir, sending it on, the payout and the proof. That ran on private copies of both networks, with Zebra 8 and lightwalletd under the rules that Zcash testnet has had since block 4,726,000 (NU8). With the Rabby 0.94 extension, connecting, adding the network and the three signatures were tried there too.
+
+For the way through Nym there was a private Nym network: six of Nym's own `nym-node` 1.42, three of them exits, each in a network of its own. The whole trip was made through it. The site was also tried there with an exit that was stopped while in use, with exits that take a connection and forward nothing, and without 1.1.1.1.
 
 ## License
 

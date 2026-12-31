@@ -15,5 +15,11 @@ export const NEAR = 'https://1click.chaindefuser.com';
 /** Each of these says from which IP address it was asked. */
 export const ECHOES = ['https://api.ipify.org', 'https://icanhazip.com', 'https://checkip.amazonaws.com'];
 
+/** So does this one, and it has no name to look up. */
+export const TRACE = 'https://1.1.1.1/cdn-cgi/trace';
+
+/** Who looks up the names of all these, through Nym. The first is where the question above went, so the connection is there already. */
+export const RESOLVERS = ['https://1.1.1.1/dns-query', 'https://9.9.9.9/dns-query', 'https://8.8.8.8/dns-query'];
+
 /** Where Nym's list of gateways comes from. */
 export const NYM = 'https://validator.nymtech.net';
