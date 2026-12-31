@@ -15,7 +15,7 @@ import type { Live } from './lib/live';
 import { DESK } from './lib/network';
 import { apart, DIRECT, known } from './lib/roads';
 import { findWallets, PICKED, type Found } from './lib/wallets';
-import { dollars, short } from './money';
+import { dollars, round, short } from './money';
 import { Activity, GetPaid, Mark, Status } from './Outside';
 import { Own, type Look } from './Own';
 import { Prove } from './Prove';
@@ -127,6 +127,11 @@ export function App() {
         setBook(change);
         setPassing(null);
       };
+      // The first look after signing can find the door open and money gone through it already.
+      if (crosses && after.door.open && !before.door.open) {
+        setBook((b) => ({ ...b, door: after.door }));
+        await wait(1100);
+      }
       if (crosses) setPassing(id ?? before.payments.findLast((p) => !p.gone)?.id ?? null);
       if (crosses && side === 'home' && !stranger && !still() && !document.hidden) {
         setTimeout(flare, 420);
@@ -278,8 +283,10 @@ export function App() {
     setAmount(book.waiting.toFixed(2));
     setSide('send');
   };
-  const sendTo = (id: string) => {
+  /** What was typed the last time stays, as long as there is still enough for it. */
+  const toSend = (id = to) => {
     setTo(id);
+    if (over) setAmount(most(book.balance, 0) ? '10' : '');
     setSide('send');
   };
   const route = book.wallets.find((w) => w.id === book.route);
@@ -414,7 +421,7 @@ export function App() {
           </Fade>
         </Fade>
         <Fade on={side !== 'intro' && !own && !stranger} className="night-body" role="region" aria-label={side === 'send' ? 'Where it goes' : 'Your wallets'} tabIndex={0}>
-          {inPrivate(side) || <Wallets book={book} asking={source.asking} onApprove={approve} onSend={sendTo} onPart={source.sendPart} />}
+          {inPrivate(side) || <Wallets book={book} asking={source.asking} onApprove={approve} onSend={toSend} onPart={source.sendPart} />}
           {side === 'connect' && <Connect onPick={connect} picked={picked} />}
           {side === 'send' && <Send book={book} reuse={reuse} to={to} hours={hours} parts={parts} left={usd - leaving} others={others} onTo={setTo} onHours={setHours} onAdd={add} onDrop={source.dropPart} onProve={() => setSide('prove')} />}
           {side === 'prove' && proving && source.prove && <Prove key={proving.id} book={book} wallet={proving} onSign={source.prove} />}
@@ -447,7 +454,7 @@ export function App() {
               {book.door.open ? 'Open' : 'Shut'}
             </span>
             <span>
-              <small>Today</small>${book.used.toLocaleString('en-US')} of ${book.door.perDay.toLocaleString('en-US')}
+              <small>Today</small>${round(book.used)} of ${round(book.door.perDay)}
             </span>
           </Fade>
         </button>
@@ -459,7 +466,7 @@ export function App() {
           ready={parts.length > 0 && !over && !!to && !reuse}
           word={over ? 'More than is shielded' : !to ? 'Add a wallet first' : reuse ? 'A new address first' : parts.length ? `Slide to send $${leaving.toLocaleString('en-US')}` : 'Enter an amount'}
           onReceive={() => setSide(side === 'paid' ? 'home' : 'paid')}
-          onSend={() => setSide('send')}
+          onSend={() => toSend()}
           onSlide={grains.pour}
           onCancel={calm}
           onSent={sent}

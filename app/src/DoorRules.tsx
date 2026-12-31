@@ -5,7 +5,7 @@ import { Badge, Pick, Row, Switch } from './Controls';
 import { Icon } from './Icon';
 import { DESK } from './lib/network';
 import type { Checked } from './lib/proof';
-import { short } from './money';
+import { round, short } from './money';
 import { Paste } from './Paste';
 import type { Source } from './source';
 import { Token } from './Token';
@@ -27,6 +27,7 @@ export function DoorRules({ book, rules, signing, onSign, onDoor }: Props) {
   const [trimmed, setTrimmed] = useState(false);
   const { open, perDay, cost, auto, to } = rules;
   const busy = !!signing?.task;
+  const noir = signing?.noir;
   const asking = moving || !to;
   const least = step(perDay - 1);
 
@@ -37,16 +38,19 @@ export function DoorRules({ book, rules, signing, onSign, onDoor }: Props) {
         title="Becomes ZEC in"
         note={to ? short(to) : 'A Zcash wallet only you hold'}
         end={
-          to ? (
-            <button className="small-button" onClick={() => setMoving(!moving)}>
-              {moving ? 'Cancel' : 'Change'}
-            </button>
-          ) : (
-            signing?.noir && (
-              <button className="small-button gold" onClick={signing.noir}>
-                Use Noir
-              </button>
-            )
+          (to || noir) && (
+            <>
+              {asking && noir && (
+                <button className="small-button gold" onClick={() => (setMoving(false), noir())}>
+                  Use Noir
+                </button>
+              )}
+              {to && (
+                <button className="small-button" onClick={() => setMoving(!moving)}>
+                  {moving ? 'Cancel' : 'Change'}
+                </button>
+              )}
+            </>
           )
         }
       >
@@ -88,7 +92,7 @@ export function DoorRules({ book, rules, signing, onSign, onDoor }: Props) {
           <Row
             picture={<Badge name="gauge" />}
             title="Daily limit"
-            note={`$${book.used.toLocaleString('en-US')} used today`}
+            note={`$${round(book.used)} used today`}
             end={
               <span className="stepper">
                 <button aria-label={`Lower the limit by $${least}`} disabled={perDay <= least} onClick={() => onDoor({ perDay: perDay - least })}>

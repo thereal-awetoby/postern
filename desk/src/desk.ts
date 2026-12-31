@@ -7,13 +7,16 @@ import { zecPrice } from './price.ts';
 import { answer, readMemo, Refused } from './quotes.ts';
 import type { Sender } from './send.ts';
 import { GAS, RESERVE, type Settler } from './settle.ts';
+import type { site } from './site.ts';
 
 interface Setup {
   client: PublicClient;
   sender: Sender;
   keys: Keys;
-  /** what the front page says */
+  /** what /desk says, for whoever runs it */
   page: () => Promise<string>;
+  /** the site, if it is built */
+  files?: ReturnType<typeof site>;
   /** ZEC in dollars */
   price?: () => Promise<number>;
 }
@@ -62,8 +65,11 @@ const progress = (status: 'PENDING_DEPOSIT' | 'PROCESSING' | 'SUCCESS', hash?: s
   swapDetails: { destinationChainTxHashes: hash ? [{ hash }] : [] },
 });
 
-/** The test desk plays the part NEAR's 1Click service has on the live network, at the same paths. */
-export function desk({ client, sender, keys, page, price = zecPrice }: Setup) {
+/**
+ * The test desk plays the part NEAR's 1Click service has on the live network, at the same paths. It
+ * serves the site too, so one program at one address is all there is to run.
+ */
+export function desk({ client, sender, keys, page, files, price = zecPrice }: Setup) {
   let routes: Routes = {};
   let asked = 0;
 
@@ -119,10 +125,14 @@ export function desk({ client, sender, keys, page, price = zecPrice }: Setup) {
       response.end(body === undefined || text ? body : JSON.stringify(body));
     };
     if (request.method === 'OPTIONS') return reply(204);
-    if (url.pathname === '/') return reply(200, await page());
-    asked = Date.now();
-    const route = routes[`${request.method} ${url.pathname}`];
+    const reads = request.method === 'GET' || request.method === 'HEAD';
+    if (reads && url.pathname === '/desk') return reply(200, await page());
+    if (reads && files?.(url.pathname, request.headers['accept-encoding'] ?? '', response)) return;
+    const what = `${request.method} ${url.pathname}`;
+    const route = routes[what];
     if (!route) return Object.keys(routes).length ? reply(404, { message: 'There is nothing here.' }) : reply(503, { message: 'The desk is still starting. Try again in a minute.' });
+    // Robots that look for something else are no visitors, and the desk itself asks for quotes too.
+    if (what !== 'POST /v0/quote') asked = Date.now();
     try {
       reply(200, await route(request.method === 'POST' ? await read(request) : {}, url.searchParams));
     } catch (error) {

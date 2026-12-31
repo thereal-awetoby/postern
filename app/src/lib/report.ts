@@ -5,6 +5,10 @@ import { apart, known, PHONE } from './roads';
 const host = (url: string) => new URL(url).host;
 const hosts = (urls: string[]) => urls.map(host).join(', ');
 const desk = DESK ? host(DESK) : 'the test desk';
+const ours =
+  desk === location.host
+    ? 'Your questions reach it from where you leave Nym. But this page comes from the same server, so it could compare the times. The live network has no desk.'
+    : 'All it sees of you is where you leave Nym.';
 
 export interface Flow {
   what: string;
@@ -30,7 +34,7 @@ export const flows: Flow[] = [
   { what: 'The list of Nym nodes', to: host(NYM), way: 'Direct', why: 'Nym needs it before it can carry anything.' },
   { what: 'The packets for Nym', to: 'one gateway per route, over wss', way: 'Direct', why: 'This is the way into Nym. The gateway sees you, but not what you ask, or whom.' },
   { what: 'The files of this site', to: location.host, way: 'Direct', why: 'They are what starts Nym.' },
-  { what: 'Requests of the test desk itself', to: 'both test networks', way: 'Direct', why: 'It is a server that stands in for NEAR. All it sees of you is where you leave Nym.' },
+  { what: 'Requests of the test desk itself', to: 'both test networks', way: 'Direct', why: `It is a server that stands in for NEAR. ${ours}` },
   { what: 'Requests your wallet makes', to: 'servers of its own', way: 'Direct', why: 'A page cannot reach into a wallet. The wallet sends what you sign.' },
   { what: 'Links to a block explorer', to: 'testnet.bscscan.com, testnet.zecblock.com', way: 'Direct', why: 'They open in a tab of their own, and only when you tap one.' },
   { what: 'The other half of this test', to: 'the services in it', way: 'Direct', why: 'There has to be something to compare with. Only this page does that.' },

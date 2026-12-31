@@ -1,0 +1,36 @@
+# The desk pays with the command line wallet of the Zcash developers, which has no ready-made builds.
+# This builds it from their source and puts it under Releases. The desk fetches it from there.
+name: Zcash wallet
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/zcash.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  REV: 952200c305d68a05402a2ae5b5c628ee76e63194
+  TAG: zcash-devtool-952200c
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, name: linux-x64 }
+          - { runner: ubuntu-22.04-arm, name: linux-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - run: rustup toolchain install 1.97.0 --profile minimal
+      - run: cargo +1.97.0 install --locked --no-default-features --root . --git https://github.com/zcash/zcash-devtool --rev $REV
+      - run: |
+          strip bin/zcash-devtool
+          gzip -9 < bin/zcash-devtool > zcash-devtool-${{ matrix.name }}.gz
+          gh release view $TAG > /dev/null || gh release create $TAG --latest=false --title 'zcash-devtool 952200c' --notes "The command line wallet of the Zcash developers, for the test desk. Built from https://github.com/zcash/zcash-devtool/tree/$REV, MIT or Apache 2.0." || true
+          gh release upload $TAG zcash-devtool-${{ matrix.name }}.gz --clobber

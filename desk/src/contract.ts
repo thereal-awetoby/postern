@@ -1,32 +1,30 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { getContractAddress, isAddress, maxUint256, parseAbi, parseEther, type Hex, type PublicClient, type WalletClient } from 'viem';
-import { deployment, dollarAbi, posternAbi, signatureAbi, type Deployment } from '../../app/src/lib/testnet.ts';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { getContractAddress, maxUint256, parseAbi, parseEther, type Hex, type PublicClient, type WalletClient } from 'viem';
+import { deployment, dollarAbi, type Deployment } from '../../app/src/lib/testnet.ts';
 import type { Keys } from './keys.ts';
 import type { Sender } from './send.ts';
 
-const compiled = new URL('../../contracts/out/TestNetwork.sol/TestNetwork.json', import.meta.url);
+const run = promisify(execFile);
+const compiler = fileURLToPath(new URL('./compile.ts', import.meta.url));
 /** A little more than it takes to deploy everything. */
 export const DEPLOYING = 9_800_000n;
 
-/** Finds the contracts that take this desk's quotes, or null if there are none yet. */
-export async function findContracts(client: PublicClient, keys: Keys, known: string): Promise<Deployment | null> {
-  // The desk's first transaction ever is the one that deploys, so the address is known beforehand.
-  for (const address of [known, getContractAddress({ from: keys.bnb.address, nonce: 0n })]) {
-    if (!isAddress(address) || !(await client.getCode({ address }))) continue;
-    const at = await deployment(client, address);
-    const near = await client.readContract({ address: at.postern, abi: posternAbi, functionName: 'near' });
-    const key = await client.readContract({ address: near, abi: signatureAbi, functionName: 'KEY' });
-    if (key === keys.quotesPublic) return at;
-  }
-  return null;
+/**
+ * Finds the contracts that take this desk's quotes, or null if there are none yet. The desk's first
+ * transaction ever is the one that deploys, so the address is known beforehand.
+ */
+export async function findContracts(client: PublicClient, keys: Keys): Promise<Deployment | null> {
+  const address = getContractAddress({ from: keys.bnb.address, nonce: 0n });
+  return (await client.getCode({ address })) ? deployment(client, address) : null;
 }
 
 /** Puts them on BNB testnet, in one transaction. */
 export async function deployContracts(client: PublicClient, wallet: WalletClient, keys: Keys) {
-  if (!existsSync(compiled)) throw new Error('the contracts are not compiled. Run forge build in contracts first.');
   if (await client.getTransactionCount({ address: keys.bnb.address })) throw new Error('this desk has sent transactions before, so it can not deploy. Give it a new secret.');
-  const { bytecode } = JSON.parse(readFileSync(compiled, 'utf8')) as { bytecode: { object: Hex } };
-  const hash = await wallet.deployContract({ account: wallet.account!, chain: wallet.chain, nonce: 0, abi: parseAbi(['constructor(bytes32 deskKey)']), bytecode: bytecode.object, args: [keys.quotesPublic] });
+  const { stdout: code } = await run(process.execPath, [...process.execArgv, compiler]);
+  const hash = await wallet.deployContract({ account: wallet.account!, chain: wallet.chain, nonce: 0, abi: parseAbi(['constructor(bytes32 deskKey)']), bytecode: code.trim() as Hex, args: [keys.quotesPublic] });
   const { status } = await client.waitForTransactionReceipt({ hash });
   if (status !== 'success') throw new Error(`deploying failed in ${hash}`);
 }

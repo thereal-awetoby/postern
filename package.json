@@ -4,7 +4,8 @@
   "workspaces": ["app", "desk"],
   "scripts": {
     "dev": "npm run dev -w app",
-    "desk": "npm start -w desk",
+    "build": "npm run build -w app",
+    "start": "npm start -w desk",
     "test": "npm test --workspaces"
   }
 }

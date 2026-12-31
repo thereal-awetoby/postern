@@ -1,6 +1,8 @@
 const two = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
 
 export const dollars = (n: number) => n.toLocaleString('en-US', two);
+/** For limits, where cents say nothing. */
+export const round = (n: number) => Math.round(n).toLocaleString('en-US');
 export const zec = (usd: number, price: number) => `${(price ? usd / price : 0).toLocaleString('en-US', { maximumFractionDigits: 4 })} ZEC`;
 export const short = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
