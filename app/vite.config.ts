@@ -29,6 +29,19 @@ const policy: Plugin = {
   transformIndexHtml: (_, { path }) => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: rules[path.slice(1)] }, injectTo: 'head-prepend' }],
 };
 
+/** Whoever reads the landing page is likely to open the app next, so the browser may fetch Nym's client meanwhile. */
+const ahead: Plugin = {
+  name: 'ahead',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (_, { path, bundle = {} }) => {
+      const client = Object.values(bundle).find((file) => file.type === 'chunk' && file.facadeModuleId?.endsWith('road.html'));
+      return path === '/index.html' && client ? [{ tag: 'link', attrs: { rel: 'prefetch', href: `./${client.fileName}` } }] : [];
+    },
+  },
+};
+
 /** Nym's client is 18 MB, and less than a quarter of that when it is squeezed. The desk sends these files. */
 const squeeze: Plugin = {
   name: 'squeeze',
@@ -44,6 +57,6 @@ const squeeze: Plugin = {
 // Relative paths, so the build runs from any folder of a site.
 export default defineConfig({
   base: './',
-  plugins: [react(), policy, squeeze],
+  plugins: [react(), policy, ahead, squeeze],
   build: { modulePreload: { polyfill: false }, chunkSizeWarningLimit: 20_000, rollupOptions: { input: Object.keys(rules) } },
 });

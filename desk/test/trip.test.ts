@@ -291,8 +291,12 @@ test('everyone who is waiting is paid in one Zcash transaction, and one that fai
   assert.deepEqual(paid(), [b, d, c]);
 });
 
-test('a site can ask where the contracts are', { skip }, async () => {
+test('a site can ask where the contracts are, or load it with its own files', { skip }, async () => {
   assert.deepEqual(await (await fetch(`${service}/network`)).json(), at);
+  const file = await fetch(`${service}/network.js`);
+  assert.match(file.headers.get('content-type')!, /^text\/javascript/);
+  const { default: facts } = await import(`data:text/javascript,${encodeURIComponent(await file.text())}`);
+  assert.deepEqual(facts, { ...at, zec: 700 });
 });
 
 test('the site is at the same address, and nothing around it is', { skip }, async () => {

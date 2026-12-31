@@ -1,50 +1,41 @@
-import type { SetupMixTunnelOpts } from '@nymproject/mix-fetch';
 import { useSyncExternalStore } from 'react';
-import { ECHOES } from './hosts.ts';
+import { SECOND, Tunnel } from './tunnel.ts';
 
 /** direct.html is this same page without Nym, for whoever decides to go on that way. */
 export let DIRECT = document.documentElement.dataset.route === 'direct';
 /** The same for a page that is about one question, and need not be loaded again to ask it. */
 export const goDirect = () => (DIRECT = true);
 
-/**
- * Nym sends all the time, so nobody can tell when there is something to say. That is about 7 MB a
- * minute. On a phone only a tenth of it is left.
- */
-export const PHONE = matchMedia('(pointer: coarse)').matches;
-
 const TRIES = 6;
-const SECOND = 1000;
 const UNREACHABLE = 'Nym cannot be reached, so nothing was sent.';
-
-/** What road.html offers the page around it. */
-interface Inside extends Window {
-  nym?: { setupMixTunnel(options: SetupMixTunnelOpts): Promise<void>; mixFetch: typeof fetch };
-}
 
 /** A road is slow when it is still opening after longer than it usually takes. */
 export type State = 'closed' | 'opening' | 'slow' | 'open' | 'down';
 
 const watching = new Set<() => void>();
+/** whether the next tunnel should ask its first questions elsewhere, because one got no answer */
+let others = false;
 
-/**
- * One way out of this page: a hidden frame with a Nym client of its own, so with its own way into
- * the mixnet and its own exit. The page around it is not allowed to connect to anything.
- */
+/** One way out of this page, through Nym. It opens when there is something to ask, and finds another exit when one fails. */
 class Road {
   state: State = 'closed';
   /** the IP address the other side sees */
   exit = '';
   /** how long the last opening took */
   took = 0;
+  /**
+   * The node it greets as soon as it is open. The first answer from a service takes many times as long
+   * as the next ones, so that one is out of the way before there is anything to ask.
+   */
+  node = '';
 
   private client = '';
-  private frame?: HTMLIFrameElement;
-  private opening?: Promise<typeof fetch>;
+  private tunnel?: Tunnel;
+  private opening?: Promise<Tunnel>;
   private looked?: Promise<boolean>;
-  private closing = new AbortController();
-  private failed = 0;
   private gaveUp = 0;
+  /** how many exits in a row were of no use */
+  private duds = 0;
 
   constructor(
     private readonly name: string,
@@ -55,16 +46,7 @@ class Road {
   /** Like fetch(), through Nym. If Nym cannot be reached, nothing is sent. */
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     if (DIRECT) return fetch(input, init);
-    const mixFetch = await this.open();
-    try {
-      const answer = await this.within(45 * SECOND, mixFetch(String(input), init));
-      this.failed = 0;
-      return answer;
-    } catch (error) {
-      // An exit can stop working while others are fine. The next request gets a new one.
-      if (++this.failed >= 3) this.close();
-      throw error;
-    }
+    return (await this.open()).ask(String(input), init);
   };
 
   /** Gets the road ready before there is anything to send. */
@@ -79,11 +61,8 @@ class Road {
   }
 
   close(state: State = 'closed') {
-    this.frame?.remove();
-    this.closing.abort(new Error('That way through Nym was closed.'));
-    this.closing = new AbortController();
-    this.opening = this.looked = undefined;
-    this.failed = 0;
+    this.tunnel?.close();
+    this.tunnel = this.opening = this.looked = undefined;
     this.exit = '';
     this.tell(state);
   }
@@ -92,61 +71,66 @@ class Road {
     const start = performance.now();
     this.tell('opening');
     const slow = setTimeout(() => this.state === 'opening' && this.tell('slow'), 25 * SECOND);
-    this.closing.signal.addEventListener('abort', () => clearTimeout(slow));
     this.client ||= await freeName(this.name);
     for (let i = 0; i < TRIES; i++) {
-      const mixFetch = await this.tunnel().catch(() => null);
-      if (mixFetch) {
-        this.looked = this.look(mixFetch);
-        // The first questions do not have to wait for the answer, unless this has to be a sure one.
-        if (!this.sure) void this.looked.then((good) => good || this.close());
-        if (!this.sure || (await this.looked)) {
+      const tunnel = (this.tunnel = new Tunnel(others));
+      const up = await tunnel.open(this.name, this.client).then(
+        () => true,
+        () => false,
+      );
+      if (up) {
+        const looked = (this.looked = this.look(tunnel));
+        void looked.then((good) => {
+          if (this.tunnel !== tunnel) return;
+          tunnel.onSilence = () => this.giveUp(tunnel);
+          if (good) this.duds = 0;
+          if (good && this.node) tunnel.greet(this.node);
+          if (!good && !this.sure) this.giveUp(tunnel);
+        });
+        // The first questions do not have to wait for that, unless this has to be a sure road.
+        if (!this.sure || (await looked)) {
           this.took = performance.now() - start;
           clearTimeout(slow);
           this.tell('open');
-          return mixFetch;
+          return tunnel;
         }
       }
-      // The client would stick to its gateway. Without its keys it picks another one.
-      this.frame?.remove();
-      indexedDB.deleteDatabase(`wasm-client-storage-${this.client}`);
+      this.giveUp(tunnel);
     }
-    this.gaveUp = Date.now();
-    this.close('down');
+    clearTimeout(slow);
+    this.fail();
     throw new Error(UNREACHABLE);
   }
 
-  private async tunnel() {
-    const frame = (this.frame = document.createElement('iframe'));
-    frame.src = 'road.html';
-    frame.name = this.name;
-    frame.hidden = true;
-    document.body.append(frame);
-    await new Promise((done) => (frame.onload = done));
-    const { nym } = frame.contentWindow as Inside;
-    await this.within(45 * SECOND, nym!.setupMixTunnel({ clientId: this.client, iprMaxAttempts: 4, disablePoissonTraffic: PHONE }));
-    return nym!.mixFetch;
-  }
-
   /** Finds out which address the other side sees. That also tells a working exit from a dead one. */
-  private async look(mixFetch: typeof fetch) {
-    let alive = false;
-    for (const echo of ECHOES) {
-      const said = await this.within(15 * SECOND, mixFetch(echo).then((r) => r.text())).catch(() => null);
-      alive ||= said !== null;
-      if (!said || !/^[\da-f.:]{7,45}$/i.test(said.trim())) continue;
-      if (this.sure) await known.looked;
-      this.exit = said.trim();
-      this.tell(this.state);
-      return !roads.some((r) => r !== this && r.exit === this.exit);
+  private async look(tunnel: Tunnel) {
+    const exit = await tunnel.address();
+    if (exit && this.sure) await known.looked;
+    if (this.tunnel !== tunnel) return false;
+    if (!exit) {
+      others = !tunnel.others;
+      return tunnel.alive && !this.sure;
     }
-    return alive && !this.sure;
+    this.exit = exit;
+    this.tell(this.state);
+    return !roads.some((r) => r !== this && r.exit === exit);
   }
 
-  /** Waits this long, or until the road is closed. A frame that is gone never answers. */
-  private within<T>(ms: number, job: Promise<T>) {
-    const over = AbortSignal.any([AbortSignal.timeout(ms), this.closing.signal]);
-    return Promise.race([job, new Promise<never>((_, fail) => over.addEventListener('abort', () => fail(over.reason), { once: true }))]);
+  /** Nym's client would stick to its gateway. Without its keys it picks another one. */
+  private giveUp(tunnel: Tunnel) {
+    tunnel.close();
+    indexedDB.deleteDatabase(`wasm-client-storage-${this.client}`);
+    if (this.state !== 'open' || this.tunnel !== tunnel) return;
+    if (++this.duds === 3) return this.fail();
+    this.close();
+    if (!document.hidden) void this.open().catch(() => {});
+  }
+
+  /** Says that Nym cannot be reached. The next question tries again, if it does not come at once. */
+  private fail() {
+    this.gaveUp = Date.now();
+    this.duds = 0;
+    this.close('down');
   }
 
   private tell(state: State) {

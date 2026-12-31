@@ -59,6 +59,8 @@ const last = {
 
 /** A phone sent this page to the wallet that was picked in its list. */
 const picked = !!DESK && location.search === PICKED && !last.get();
+/** The routing report loads this page in a frame. There it asks nothing by itself. */
+const early = !!DESK && parent === window;
 /** The landing page has a link to the look-up. */
 const start: Side = picked ? 'connect' : location.search === '?look' ? 'own' : 'intro';
 if (location.search) history.replaceState(null, '', location.pathname);
@@ -199,11 +201,19 @@ export function App() {
       void connect(found, false);
     });
   }, [connect]);
-  // A road takes a while to open, so that starts before there is anything to send.
+  // A road takes a while to open, so that starts before there is anything to ask.
   useEffect(() => {
-    if (!DIRECT && side === 'connect') void known.open().catch(() => {});
-    if (!DIRECT && live && side === 'send') void apart.open().catch(() => {});
+    if (!DIRECT && (early || side === 'connect')) void known.open().catch(() => {});
+    // A quote comes next, and by then the desk should know this road.
+    if (!DIRECT && live && side === 'send') void apart.fetch(`${DESK}/network`).catch(() => {});
   }, [live, side]);
+  // The second road opens at a time of its own. Right after a payment, the time would tie it to the known address.
+  const spendable = !!live && book.balance + book.arriving > 0;
+  useEffect(() => {
+    if (DIRECT || !spendable) return;
+    const later = setTimeout(() => void apart.open().catch(() => {}), (5 + 40 * Math.random()) * 1000);
+    return () => clearTimeout(later);
+  }, [spendable]);
   // Before a payout, Noir's address must not have been seen next to anything else of the owner's.
   useEffect(() => {
     if (!live || side !== 'send') return setReuse(null);

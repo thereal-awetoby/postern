@@ -18,6 +18,8 @@ export function useLive(live: Live | null, book: Book, now: RefObject<Book>, sho
   const [paying, setPaying] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
   const hurry = useRef(() => {});
+  const waiting = useRef(false);
+  waiting.current = paying;
 
   useEffect(() => {
     if (!live) return;
@@ -28,7 +30,7 @@ export function useLive(live: Live | null, book: Book, now: RefObject<Book>, sho
         if (on && next) await show(next);
         await new Promise<void>((done) => {
           hurry.current = done;
-          setTimeout(done, EVERY);
+          setTimeout(done, waiting.current ? 800 : EVERY);
         });
       }
     })();

@@ -71,11 +71,14 @@ const progress = (status: 'PENDING_DEPOSIT' | 'PROCESSING' | 'SUCCESS', hash?: s
  */
 export function desk({ client, sender, keys, page, files, price = zecPrice }: Setup) {
   let routes: Routes = {};
+  let facts = async () => 'export default null';
   let asked = 0;
 
   const start = ({ at, settler, zcashAddress }: Ready) => {
     const [forGas, forPay] = [visitors(), visitors()];
     const balance = (address: Address) => client.getBalance({ address });
+    // The same for everyone, so the site can load it like its other files.
+    facts = async () => `export default ${JSON.stringify({ ...at, zec: await price() })}`;
     routes = {
       /** Where the contracts are, for a site that was not told. */
       'GET /network': async () => at,
@@ -119,14 +122,14 @@ export function desk({ client, sender, keys, page, files, price = zecPrice }: Se
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://desk');
-    const reply = (status: number, body?: unknown) => {
-      const text = typeof body === 'string';
-      response.writeHead(status, { 'content-type': text ? 'text/plain; charset=utf-8' : 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' });
-      response.end(body === undefined || text ? body : JSON.stringify(body));
+    const reply = (status: number, body?: unknown, type = typeof body === 'string' ? 'text/plain' : 'application/json') => {
+      response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' });
+      response.end(body === undefined || typeof body === 'string' ? body : JSON.stringify(body));
     };
     if (request.method === 'OPTIONS') return reply(204);
     const reads = request.method === 'GET' || request.method === 'HEAD';
     if (reads && url.pathname === '/desk') return reply(200, await page());
+    if (reads && url.pathname === '/network.js') return reply(200, await facts(), 'text/javascript');
     if (reads && files?.(url.pathname, request.headers['accept-encoding'] ?? '', response)) return;
     const what = `${request.method} ${url.pathname}`;
     const route = routes[what];
