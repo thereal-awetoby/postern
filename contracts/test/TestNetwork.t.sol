@@ -59,6 +59,48 @@ contract TestNetworkTest is Signing {
         require(bytes(live.assetId(address(network.usdt()))).length == 0);
     }
 
+    /// NEAR's live service gave this quote on 31 December 2026, with "confidentiality": "advanced", for 25
+    /// USDT on BNB Chain to shielded ZEC. Both addresses in it are public examples, so nobody paid it.
+    function test_moneyGoesIntoAConfidentialSwapThatNearSigned() public {
+        Postern live = network.live();
+        Postern.Quote memory q;
+        q.owner = 0x52908400098527886E0F7030069857D2E4169EE7;
+        q.token = 0x55d398326f99059fF775485246999027B3197955;
+        q.depositAddress = 0xBc32eb5b633131CE6e3d4691080c6adB4b3Dc94c;
+        (q.amountIn, q.minAmountIn, q.amountInFormatted, q.amountInUsd) =
+        (25 ether, 25 ether, "25.0", "24.981325000000");
+        (q.amountOut, q.minAmountOut, q.amountOutFormatted, q.amountOutUsd) =
+        (2_413_960, 2_389_820, "0.0241396", "24.547076448000");
+        (q.refundFee, q.withdrawFee, q.slippage, q.timeEstimate, q.waitMs) =
+        (10_047_187_790_345_698, 32_000, 100, 152, 3000);
+        (q.swapType, q.referral) = ("EXACT_INPUT", "postern");
+        q.recipient =
+            "u1ddnjsdcpm36r6aq79n3s68shjweksnmwtdltrh046s8m6xcws9ygyawalxx8n6hg6vegk0wh8zjnafxgh6msppjsljvyt0ynece3lvm0";
+        (q.deadline, q.timeWhenInactive) = ("2027-01-03T20:26:26.512Z", "2027-01-03T20:26:26.512Z");
+        q.timestamp = "2026-12-31T18:26:26.767Z";
+        q.r = 0x28a23ce77a374a02d33e2f8d5495dc54849d4650f2b2ccd16a998927eff54a2f;
+        q.s = 0xc224f0eb9d5b47b9455c18ee3d7d996d75f0e84496d8a6f12997066eb481a508;
+
+        // The real USDT is not on this chain, so a test dollar takes its place at the same address.
+        TestDollar dollar = TestDollar(q.token);
+        vm.etch(q.token, address(network.usdt()).code);
+        vm.warp(1_798_741_600); // 2026-12-31 18:26:40 UTC
+        vm.startPrank(q.owner);
+        dollar.mint(q.owner, 100 ether);
+        dollar.approve(address(live), 60 ether);
+        live.open(q.recipient, address(0), 300, 60 ether);
+        vm.stopPrank();
+
+        q.amountOut += 1;
+        vm.expectRevert(Postern.NotSignedByNear.selector);
+        live.move(q);
+        q.amountOut -= 1;
+        vm.prank(STRANGER);
+        live.move(q);
+        require(dollar.balanceOf(q.depositAddress) == 25 ether);
+        require(dollar.balanceOf(q.owner) == 75 ether);
+    }
+
     function test_aPayerPaysForAThingOnce() public {
         TestDollar usdt = network.usdt();
         for (uint160 i = 0; i < 2; ++i) {

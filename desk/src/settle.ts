@@ -3,11 +3,11 @@ import type { forContract } from '../../app/src/lib/near.ts';
 import { dollarAbi, networkAbi, posternAbi, type Deployment } from '../../app/src/lib/testnet.ts';
 import type { Events } from './events.ts';
 import type { Keys } from './keys.ts';
-import { readMemo } from './quotes.ts';
+import { FEE, readMemo } from './quotes.ts';
 import type { Sender } from './send.ts';
 import type { Payment, Zcash } from './zcash.ts';
 
-export type Shielded = Pick<Zcash, 'address' | 'sync' | 'spendable' | 'send' | 'sent' | 'received'>;
+export type Shielded = Pick<Zcash, 'address' | 'sync' | 'balance' | 'send' | 'sent' | 'received'>;
 
 interface Setup {
   client: PublicClient;
@@ -26,9 +26,8 @@ export const LITTLE = parseEther('0.0001');
 /** What the desk keeps for its own transactions. */
 export const RESERVE = parseEther('0.002');
 
-/** The most payments in one Zcash transaction, and more than enough for its fee. */
+/** The most payments in one Zcash transaction. */
 const TOGETHER = 10;
-const FEE = 100_000;
 
 /** The memo names the BNB Chain address the money came through, so the two halves can be put together again. */
 const memoFor = (deposit: Address) => `Through Postern, from ${deposit} on BNB testnet`;
@@ -50,6 +49,8 @@ export class Settler {
   private readonly quotes = new Map<Address, ReturnType<typeof forContract> | null>();
   /** how often a payment in ZEC went wrong */
   private readonly trouble = new Map<Address, number>();
+  /** ZEC that is not meant for anyone yet, in zatoshis. It is known once the wallet was read. */
+  free?: number;
   private readonly setup: Setup;
 
   constructor(setup: Setup) {
@@ -75,9 +76,10 @@ export class Settler {
       const quote = this.out.has(deposit) ? null : await this.quote(deposit, hash);
       if (quote) waiting.push({ deposit, to: quote.recipient, zatoshis: Number(quote.amountOut), memo: memoFor(deposit) });
     }
+    const { total, spendable: has } = await zcash.balance();
+    this.free = total - waiting.reduce((sum, { zatoshis }) => sum + zatoshis, 0);
     if (!waiting.length) return;
     const trouble = (w: { deposit: Address }) => this.trouble.get(w.deposit) ?? 0;
-    const has = await zcash.spendable();
     let sum = FEE;
     const now = waiting
       .sort((a, b) => trouble(a) - trouble(b))

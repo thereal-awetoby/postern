@@ -16,6 +16,7 @@ export interface Checked {
   /** what the contract says about the quote, and about the same one with another amount in it */
   real: boolean;
   changed: boolean;
+  contract: Address;
 }
 
 /**
@@ -36,5 +37,5 @@ export async function checkLiveQuote(owner: Address, zcashAddress: string): Prom
   };
   const q = forContract(quote, USDT);
   const [real, changed] = await Promise.all([signed(q), signed({ ...q, amountOut: q.amountOut + 1n })]);
-  return { dollars: Number(quote.quote.amountInFormatted).toString(), zec: Number(quote.quote.amountOutFormatted).toFixed(4), confidential: confidential(quote), real, changed };
+  return { dollars: Number(quote.quote.amountInFormatted).toString(), zec: Number(quote.quote.amountOutFormatted).toFixed(4), confidential: confidential(quote), real, changed, contract: live };
 }

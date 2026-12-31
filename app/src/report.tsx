@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Badge, Row } from './Controls';
-import { Icon } from './Icon';
 import { useRoads } from './lib/roads';
 import { allStopped, asText, different, flows, jobs, run, type Report } from './lib/report';
-import { Mark } from './Outside';
+import { Top } from './Page';
 import './styles.css';
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
@@ -50,15 +49,7 @@ function Routing() {
 
   return (
     <main className="report">
-      <header>
-        <svg className="tile" viewBox="0 0 42 42" aria-hidden="true">
-          <Mark />
-        </svg>
-        <strong>Postern</strong>
-        <a className="round" href="app.html" aria-label="Back to Postern">
-          <Icon name="close" />
-        </a>
-      </header>
+      <Top back="app.html" />
       <h1>Routing report</h1>
       <p>Where every request of this site goes, and a test that it goes there through Nym. The test runs in your own browser and takes about two minutes.</p>
       <div className="report-run">

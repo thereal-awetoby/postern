@@ -5,12 +5,13 @@ import { createWalletClient, fallback, formatEther, http } from 'viem';
 import { OTHER_NODES, TEST_NODES } from '../../app/src/lib/hosts.ts';
 import { bscTestnet, connect } from '../../app/src/lib/testnet.ts';
 import { DEPLOYING, deployContracts, findContracts, stock } from './contract.ts';
-import { desk } from './desk.ts';
+import { desk, PAYMENT } from './desk.ts';
 import { Events } from './events.ts';
 import { keysFrom } from './keys.ts';
 import { Mover } from './mover.ts';
 import { partner } from './partner.ts';
-import { LARGEST } from './quotes.ts';
+import { zecPrice } from './price.ts';
+import { FEE, intoZatoshis, LARGEST } from './quotes.ts';
 import { sender as from } from './send.ts';
 import { RESERVE, Settler } from './settle.ts';
 import { site } from './site.ts';
@@ -25,6 +26,8 @@ const ZEC_FAUCET = 'https://faucet.testnet.valargroup.dev';
 const NEAR_KEYS = 'https://partners.near-intents.org';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/** What a visitor costs in test BNB: gas for two wallets, and the desk's own transactions. */
+const VISIT = 0.0007;
 
 const folder = fileURLToPath(new URL('..', import.meta.url));
 const env = `${folder}.env`;
@@ -70,7 +73,12 @@ const sender = from(client, wallet);
 // The desk's Zcash wallet was first paid after block 4,778,000 on testnet.
 const zcash = new Zcash({ dir: ZCASH_DIR, words: keys.zcash, birthday: 4_778_000, server: ZCASH_SERVER });
 
-const holds = async () => formatEther(await client.getBalance({ address: sender.address }));
+/** What is left of a test coin, how long it lasts, and where there is more when it runs low. */
+function left(has: number, kept: number, each: number, what: string, faucet: string) {
+  const more = Math.max(0, Math.floor((has - kept) / each));
+  return `${has}, enough for about ${more} ${what}${more < 10 ? `. ${faucet} has more` : ''}`;
+}
+const holds = async () => left(Number(formatEther(await client.getBalance({ address: sender.address }))), Number(formatEther(RESERVE)), VISIT, 'visitors', BNB_FAUCET);
 let contracts = 'not there yet';
 let zec = 'still reading the chain';
 let confidential = NEAR_KEY ? 'there is a key, and NEAR is being asked' : `not without a key from ${NEAR_KEYS}. NEAR_KEY in desk/.env is for that`;
@@ -172,8 +180,8 @@ void keepOn('BNB testnet', 4_000, MINUTE / 2, async () => {
 void zcashReady.then(() =>
   keepOn('Zcash testnet', 20_000, 2 * MINUTE, async () => {
     await settler.round();
-    const spendable = await zcash.spendable();
-    zec = spendable ? String(spendable / 1e8) : `nothing yet. ${ZEC_FAUCET} has some`;
+    const each = intoZatoshis(Number(formatEther(PAYMENT)), await zecPrice());
+    zec = left(Math.max(0, settler.free ?? 0) / 1e8, FEE / 1e8, each / 1e8, 'test payments', ZEC_FAUCET);
     upTo.zcash = `block ${zcash.height()} at ${now()}`;
   }),
 );

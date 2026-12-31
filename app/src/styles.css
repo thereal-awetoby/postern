@@ -2159,6 +2159,9 @@ body:has(.report) {
 .report .report-ours .small-button {
   margin-left: 8px;
   vertical-align: middle;
+}
+.report .report-ours .small-button,
+.report section > .small-button {
   color: var(--ink);
   background: #fff;
 }

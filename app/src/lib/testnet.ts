@@ -128,13 +128,26 @@ export async function rulesOf(client: PublicClient, postern: Address, owner: Add
 }
 
 /**
+ * The events in one block. Many public nodes no longer search old blocks, but they all still have the
+ * transactions, and each of those comes with its events.
+ */
+async function eventsIn(client: PublicClient, postern: Address, block: bigint) {
+  const logs = await client.getLogs({ address: postern, fromBlock: block, toBlock: block }).catch(() => []);
+  if (logs.length) return logs;
+  const { transactions } = await client.getBlock({ blockNumber: block, includeTransactions: true });
+  const calls = transactions.filter(({ to }) => to && isAddressEqual(to, postern));
+  // Someone may have called it through another contract.
+  const receipts = await Promise.all((calls.length ? calls : transactions).map(({ hash }) => client.getTransactionReceipt({ hash })));
+  return receipts.flatMap(({ logs }) => logs).filter(({ address }) => isAddressEqual(address, postern));
+}
+
+/**
  * An owner's events, newest first, a block at a time. Each event names the block of the one before
  * it, so this never has to search. `before` is where the older ones go on, or 0.
  */
 export async function* historyOf(client: PublicClient, postern: Address, owner: Address, last: bigint) {
   for (let block = last; block > 0n; ) {
-    const logs = await client.getLogs({ address: postern, fromBlock: block, toBlock: block });
-    const events = parseEventLogs({ abi: posternAbi, logs }).filter((e) => isAddressEqual(e.args.owner, owner));
+    const events = parseEventLogs({ abi: posternAbi, logs: await eventsIn(client, postern, block) }).filter((e) => isAddressEqual(e.args.owner, owner));
     if (!events.length) throw new Error(`no events in block ${block}`);
     block = events[0].args.previous;
     yield { events: events.toReversed(), before: block };

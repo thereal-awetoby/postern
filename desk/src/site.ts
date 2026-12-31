@@ -8,6 +8,7 @@ const TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
 };
@@ -23,9 +24,9 @@ export function site(folder: string) {
     files.set(`/${relative(folder, file).split(sep).join('/')}`, { type, plain: readFileSync(file), small });
   }
 
-  /** Answers with the file at this path, or says that there is none. */
+  /** Answers with the file at this path, or says that there is none. People leave out the end of a page's name. */
   return (path: string, takes: string, response: ServerResponse) => {
-    const file = files.get(path === '/' ? '/index.html' : path);
+    const file = files.get(path === '/' ? '/index.html' : path) ?? files.get(`${path}.html`);
     if (!file) return false;
     const small = /\bbr\b/.test(takes) ? file.small : undefined;
     const body = small ?? file.plain;

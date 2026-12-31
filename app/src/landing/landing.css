@@ -983,11 +983,18 @@ img.wall {
     width: 250px;
     margin-left: -49px;
   }
+  /* Two that show the most, and three below. */
   .check > ul {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .check > ul > li {
+    grid-column: span 2;
+  }
+  .check > ul > li:nth-child(-n + 2) {
+    grid-column: span 3;
   }
   .check a {
-    min-height: 250px;
+    min-height: 230px;
   }
   .not {
     grid-template-columns: 1fr 1.25fr;

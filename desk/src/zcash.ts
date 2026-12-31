@@ -112,10 +112,10 @@ export class Zcash {
     return this.notes('to_account_uuid = desk.uuid AND from_account_uuid IS NOT desk.uuid').filter((n) => n.mined);
   }
 
-  /** What can be spent right now, in zatoshis. */
-  async spendable(of: Account = 'desk') {
-    const balance = JSON.parse(await this.run(['balance', this.id(of)!, '--json', '--min-confirmations', '1'])) as Record<string, number>;
-    return balance.ironwood_spendable + balance.orchard_spendable;
+  /** What an account has, in zatoshis, and how much of it can be spent right now. The rest is not in a block yet. */
+  async balance(of: Account = 'desk') {
+    const has = JSON.parse(await this.run(['balance', this.id(of)!, '--json', '--min-confirmations', '1'])) as Record<string, number>;
+    return { total: has.total, spendable: has.ironwood_spendable + has.orchard_spendable };
   }
 
   /** The last block it has read. */
@@ -140,7 +140,8 @@ export class Zcash {
   }
 
   private look<T>(query: string) {
-    const db = new DatabaseSync(join(this.setup.dir, 'data.sqlite'), { readOnly: true });
+    // The tool may be writing to it right now. That takes a moment, so this waits for it.
+    const db = new DatabaseSync(join(this.setup.dir, 'data.sqlite'), { readOnly: true, timeout: 5_000 });
     try {
       return db.prepare(query).all() as unknown as T[];
     } finally {

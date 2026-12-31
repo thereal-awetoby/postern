@@ -6,7 +6,7 @@ import { base58 } from '@scure/base';
 import { hexToBytes } from 'viem';
 import { signedText, ZEC } from '../../app/src/lib/near.ts';
 import { keysFrom } from '../src/keys.ts';
-import { answer, readMemo, Refused } from '../src/quotes.ts';
+import { answer, FEE, readMemo, Refused } from '../src/quotes.ts';
 
 const keys = keysFrom('a secret that is only good for these tests');
 const request = {
@@ -78,4 +78,13 @@ test('the desk says no to what it cannot do', () => {
     { ...back, destinationAsset: 'testnet:usdc' },
   ];
   for (const change of bad) assert.throws(() => ask(change), Refused, JSON.stringify(change));
+});
+
+test('it promises no ZEC that it does not have', () => {
+  const out = Number(ask().quote.amountOut);
+  const with_ = (free: number, change = {}) => answer({ ...request, ...change }, { dollars: [{ id: 'testnet:usdt', name: 'USDT' }], zecPrice: 700, free, zcashAddress, keys });
+  assert.throws(() => with_(out + FEE - 1), /no test ZEC left/);
+  assert.equal(Number(with_(out + FEE).quote.amountOut), out);
+  // Whoever brings ZEC is always welcome.
+  assert.ok(with_(0, back));
 });

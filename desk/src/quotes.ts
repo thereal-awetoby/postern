@@ -15,9 +15,19 @@ const DOLLAR = 10n ** 18n;
 const SMALLEST = 1n;
 /** Test ZEC is scarce. */
 export const LARGEST = 50n;
+/** More than a Zcash transaction costs, in zatoshis. */
+export const FEE = 100_000;
 
 /** Something is wrong with what was asked, and the message says what. */
 export class Refused extends Error {}
+
+/** What comes out for so many dollars, in zatoshis. */
+export const intoZatoshis = (dollars: number, zecPrice: number) => Math.floor(((dollars * (1 - SHARE) - FLAT) / zecPrice) * 1e8);
+
+/** Money that moves now has to arrive too. So without the ZEC for it, it stays where it is. */
+export function mustHave(dollars: number, { zecPrice, free = Infinity }: { zecPrice: number; free?: number }) {
+  if (intoZatoshis(dollars, zecPrice) + FEE > free) throw new Refused('Our test desk has no test ZEC left right now. Try again later.');
+}
 
 const usd = (n: number) => n.toFixed(12);
 /** "25.0" and "0.036", which is how NEAR writes amounts. */
@@ -42,6 +52,8 @@ interface Desk {
   dollars: { id: string; name: 'USDT' | 'USDC' }[];
   /** ZEC in dollars */
   zecPrice: number;
+  /** ZEC that is still there to pay out, in zatoshis */
+  free?: number;
   /** where it takes ZEC */
   zcashAddress: string;
   keys: Keys;
@@ -73,14 +85,15 @@ export function answer(request: Request, desk: Desk, now = Date.now()): SignedQu
 const later = (now: number) => new Date(now + 3 * DAY).toISOString();
 
 /** Test dollars that leave a known address. */
-function intoZec(request: Request, { dollars: known, zecPrice, keys }: Desk, now: number) {
+function intoZec(request: Request, { dollars: known, zecPrice, free, keys }: Desk, now: number) {
   const { originAsset, refundTo, recipient } = request;
   if (!known.some((d) => d.id === originAsset)) throw new Refused('originAsset is not a token this desk swaps');
   if (request.swapType !== 'EXACT_INPUT') throw new Refused('swapType has to be EXACT_INPUT');
   if (!refundTo || !isAddress(refundTo)) throw new Refused('refundTo has to be a BNB Chain address');
   if (!recipient || !onTestnet(recipient)) throw new Refused('recipient has to be a shielded address on Zcash testnet');
   const { amount, slippage, units, dollars } = amountOf(request);
-  const out = BigInt(Math.floor(((dollars * (1 - SHARE) - FLAT) / zecPrice) * 1e8));
+  mustHave(dollars, { zecPrice, free });
+  const out = BigInt(intoZatoshis(dollars, zecPrice));
   return {
     quoteRequest: { swapType: 'EXACT_INPUT', slippageTolerance: slippage, originAsset: originAsset!, destinationAsset: ZEC, amount, refundTo, recipient },
     quote: {

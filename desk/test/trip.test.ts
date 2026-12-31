@@ -35,6 +35,7 @@ const { port } = free.address() as AddressInfo;
 free.close();
 
 const ZCASH = 'utest1nvzd4wf8mxnext5mze9rzqc8feq2wpv27fdl396yy5lwaq6q6f3q6tnzw2h2ujtsgn9mnvgf6w9u7d4aq2dpxtnxespwlhyzavz9jujt';
+const WALKER = 'utest1ayyztjlj8rr9878v2yg9f0hxdtfgck4lekccw4lfv9nymm30vvlkrqjux27rgzx24kvlf65xsudlayxcsmsugcpe0l3esyrq2v0k6c5r';
 const transport = http(`http://127.0.0.1:${port}`, { retryCount: 0 });
 const client = createPublicClient({ chain: bscTestnet, transport, pollingInterval: 50 }) as PublicClient;
 const wallet = (addressIndex: number) => createWalletClient({ account: mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex }), chain: bscTestnet, transport });
@@ -50,13 +51,16 @@ class Shield implements Shielded {
   async sync() {}
   has = 1e8;
   walker = 0;
-  spendable = async (of = 'desk') => (of === 'desk' ? this.has : this.walker);
-  fresh = async () => ZCASH;
+  balance = async (of = 'desk') => {
+    const has = of === 'desk' ? this.has : this.walker;
+    return { total: has, spendable: has };
+  };
+  fresh = async (of = 'desk') => (of === 'desk' ? ZCASH : WALKER);
   async send(payments: Payment[], from = 'desk') {
     const txid = String(this.paid.length + this.got.length + 1).padStart(64, '0');
     const notes = payments.map((p) => ({ ...p, txid, mined: true }));
-    // Only the walker's payments are followed here. Everyone else's ZEC is gone once it is paid.
-    this.walker += notes.reduce((sum, n) => sum + n.zatoshis, 0) * (from === 'desk' ? 1 : -1);
+    // Only the walker's ZEC is followed here. Everyone else's is gone once it is paid.
+    for (const { to, zatoshis } of notes) this.walker += (to === WALKER ? zatoshis : 0) - (from === 'desk' ? 0 : zatoshis);
     if (from === 'desk') this.paid.push(...notes);
     else this.got.push(...notes);
     return txid;
@@ -113,6 +117,8 @@ before(async () => {
   mkdirSync(join(folder, 'site/assets'), { recursive: true });
   writeFileSync(join(folder, 'secret.html'), 'nobody should read this');
   writeFileSync(join(folder, 'site/index.html'), '<h1>Postern</h1>');
+  writeFileSync(join(folder, 'site/proof.html'), '<h1>Proof</h1>');
+  writeFileSync(join(folder, 'site/card.jpg'), 'a picture');
   writeFileSync(join(folder, 'site/assets/app.js'), SCRIPT);
   writeFileSync(join(folder, 'site/assets/app.js.br'), brotliCompressSync(SCRIPT));
   const front = desk({ client, sender, keys, page: async () => 'hello', files: site(join(folder, 'site')), price: async () => 700 });
@@ -260,12 +266,12 @@ test('everyone who is waiting is paid in one Zcash transaction, and one that fai
     await done(await other.writeContract({ address: at.postern, abi: posternAbi, functionName: 'move', args: [forContract(quote, usdc.address)] }));
     return Number(quote.quote.amountOut);
   };
-  const [a, b, c] = [await moved('10'), await moved('11'), await moved('12')];
+  const [a, b, c, d] = [await moved('10'), await moved('11'), await moved('12'), await moved('13')];
   await events.read();
   const { send } = zcash;
   const paid = () => zcash.paid.slice(-3).map((p) => p.zatoshis);
 
-  // Enough for two of the three, then for none.
+  // Enough for two of the four, then for none.
   zcash.has = a + b + 100_000;
   await settler.round();
   assert.deepEqual(paid().slice(1), [a, b]);
@@ -276,8 +282,6 @@ test('everyone who is waiting is paid in one Zcash transaction, and one that fai
 
   // The tool refuses the third one on its own, and then only that one.
   zcash.has = 1e8;
-  const d = await moved('13');
-  await events.read();
   zcash.send = async (payments) => {
     if (payments.some((p) => p.zatoshis === c)) throw new Error('no');
     return send.call(zcash, payments);
@@ -289,6 +293,42 @@ test('everyone who is waiting is paid in one Zcash transaction, and one that fai
   delete (zcash as Partial<Shield>).send;
   await settler.round();
   assert.deepEqual(paid(), [b, d, c]);
+});
+
+test('old events are found on nodes that no longer search for them', { skip }, async () => {
+  const pruned = { ...client, getLogs: async () => Promise.reject(new Error('pruned history unavailable')) } as unknown as PublicClient;
+  // The second one also has a move that came through another contract.
+  for (const { account } of [owner, other]) {
+    const { last } = await rulesOf(client, at.postern, account.address);
+    const seen = (await Array.fromAsync(historyOf(pruned, at.postern, account.address, last))).flatMap((h) => h.events);
+    const names = (events: typeof seen) => events.map((e) => [e.eventName, e.blockNumber, e.transactionHash, e.args.previous]);
+    assert.ok(seen.length >= 3);
+    assert.deepEqual(names(seen), names(await history(account.address)));
+  }
+});
+
+test('an address gets three test payments a day, and none that the desk has no ZEC for', { skip }, async (t) => {
+  const [usdt] = at.dollars;
+  const to = '0x51c40f3a7b2e9d8c6f10a4b35e7d92c8f6a1e08b';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const pay = async () => {
+    t.mock.timers.tick(16_000);
+    return post('/pay', { to });
+  };
+  for (let i = 0; i < 3; i++) assert.equal((await pay()).status, 200);
+  assert.match((await pay()).message!, /3 of 3 for today/);
+  t.mock.timers.tick(864e5);
+
+  zcash.has = 2e6;
+  await settler.round();
+  assert.match((await pay()).message!, /no test ZEC left/);
+  const ask = (amount: string) => askForQuote(service, { from: usdt.id, amount: parseEther(amount), owner: to, zcashAddress: ZCASH, maxCostBps: 300 });
+  await assert.rejects(ask('15'), /no test ZEC left/);
+  assert.ok(await ask('6'));
+
+  zcash.has = 1e8;
+  await settler.round();
+  assert.equal((await pay()).status, 200);
 });
 
 test('a site can ask where the contracts are, or load it with its own files', { skip }, async () => {
@@ -307,7 +347,9 @@ test('the site is at the same address, and nothing around it is', { skip }, asyn
   assert.deepEqual([small.headers.get('content-encoding'), plain.headers.get('content-encoding')], ['br', null]);
   assert.deepEqual([await small.text(), await plain.text()], [SCRIPT, SCRIPT]);
   assert.equal(await (await fetch(`${service}/desk`)).text(), 'hello');
-  for (const path of ['/assets/app.js.br', '/assets', '/..%2fsecret.html', '/%2e%2e/secret.html', '/secret.html']) assert.equal((await fetch(service + path)).status, 404, path);
+  assert.equal((await fetch(`${service}/card.jpg`)).headers.get('content-type'), 'image/jpeg');
+  for (const path of ['/proof.html', '/proof', '/proof?ours']) assert.equal(await (await fetch(service + path)).text(), '<h1>Proof</h1>', path);
+  for (const path of ['/assets/app.js.br', '/assets', '/..%2fsecret.html', '/%2e%2e/secret.html', '/secret.html', '/secret']) assert.equal((await fetch(service + path)).status, 404, path);
 });
 
 test('a new wallet gets gas once', { skip }, async () => {
@@ -346,6 +388,9 @@ test('the desk makes a trip of its own, and leaves a proof of it on the chain', 
   await working;
   assert.equal(made[0].known, made[1].known);
   assert.notEqual(made[0].wallet, made[1].wallet, 'every trip ends in a new wallet');
+  // What the first trip left over went back before the second one began.
+  const [into, back] = [made[0].ins[0].zec * 1e8, Number(made[0].outs[0].quote.quote.amountIn)];
+  assert.deepEqual(zcash.got.filter((n) => n.memo.startsWith('Left over')).map((n) => n.zatoshis), [Math.round(into) - back - 100_000]);
 
   // The last of the ZEC is for visitors.
   zcash.has = 1e6;
