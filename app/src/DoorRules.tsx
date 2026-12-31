@@ -180,7 +180,7 @@ function Signer({ test }: { test: boolean }) {
         <ol className="trip" aria-label="What the contract said">
           <li>
             <span>
-              A live quote from NEAR, ${check.dollars} for {check.zec} ZEC
+              A {check.confidential ? 'confidential' : 'live'} quote from NEAR, ${check.dollars} for {check.zec} ZEC
             </span>
             <b>{check.real ? 'Accepted' : 'Refused'}</b>
           </li>

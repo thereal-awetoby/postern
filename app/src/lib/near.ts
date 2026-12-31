@@ -24,6 +24,8 @@ export interface SignedQuote {
     deadline: string;
     quoteWaitingTimeMs?: number;
     referral?: string;
+    /** 'basic' or 'advanced' if the swap is not on NEAR's public chain. NEAR says so here, but does not sign it. */
+    confidentiality?: string;
   };
   quote: {
     amountIn: string;
@@ -106,10 +108,15 @@ export interface Ask {
   zcashAddress: string;
   /** the most the owner lets a swap cost */
   maxCostBps: number;
+  confidentiality?: string;
 }
 
 type Request = Omit<SignedQuote['quoteRequest'], 'dry' | 'depositType' | 'refundType' | 'recipientType' | 'deadline'>;
 
+/**
+ * NEAR lists every ordinary swap for anyone to read: how much, when, from where and to whom. A
+ * confidential one settles on a private chain of NEAR's instead.
+ */
 async function ask(service: string, request: Request, get = fetch): Promise<SignedQuote> {
   const response = await get(`${service}/v0/quote`, {
     method: 'POST',
@@ -121,19 +128,23 @@ async function ask(service: string, request: Request, get = fetch): Promise<Sign
       recipientType: 'DESTINATION_CHAIN',
       deadline: new Date(Date.now() + 2 * 36e5).toISOString(),
       quoteWaitingTimeMs: 3000,
+      confidentiality: 'advanced',
       ...request,
     }),
   });
   const answer = (await response.json()) as SignedQuote & { message?: string };
   if (!response.ok) throw new Error(answer.message ?? `the quote service answered ${response.status}`);
+  if ((request.confidentiality ?? 'advanced') !== 'public' && !confidential(answer)) throw new Error('NEAR would show that swap to everyone, so nothing was sent.');
   return answer;
 }
+
+export const confidential = ({ quoteRequest: { confidentiality = 'public' } }: SignedQuote) => confidentiality !== 'public';
 
 /**
  * Asks for a signed quote from a BNB Chain token to ZEC. `service` is NEAR's address, or our test
  * desk's, and `get` is the way there.
  */
-export const askForQuote = (service: string, { from, amount, owner, zcashAddress, maxCostBps }: Ask, get?: typeof fetch) => {
+export const askForQuote = (service: string, { from, amount, owner, zcashAddress, maxCostBps, confidentiality }: Ask, get?: typeof fetch) => {
   const request = {
     swapType: 'EXACT_INPUT',
     // The price may move by this much before the swap is called off. It counts toward the owner's limit.
@@ -144,13 +155,14 @@ export const askForQuote = (service: string, { from, amount, owner, zcashAddress
     refundTo: owner,
     recipient: zcashAddress,
     referral: 'postern',
+    ...(confidentiality && { confidentiality }),
   };
   return ask(service, request, get);
 };
 
 /**
  * Asks for a quote from ZEC back to an exact amount of a BNB Chain token. `zcashAddress` takes the
- * refund if there is one. NEAR shows it, so it has to be one that was never used before. NEAR also shows
+ * refund if there is one. NEAR sees it, so it has to be one that was never used before. NEAR also sees
  * who a request was made with, so this one does not say Postern: the few who use it would stand out.
  */
 export const askForReturn = (service: string, { to, amount, owner, zcashAddress }: { to: string; amount: bigint; owner: Address; zcashAddress: string }, get?: typeof fetch) =>

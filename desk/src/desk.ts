@@ -3,6 +3,7 @@ import { getAddress, isAddress, parseEther, type Address, type PublicClient } fr
 import { ZEC } from '../../app/src/lib/near.ts';
 import { dollarAbi, ENOUGH, posternAbi, type Deployment } from '../../app/src/lib/testnet.ts';
 import type { Keys } from './keys.ts';
+import type { partner } from './partner.ts';
 import { zecPrice } from './price.ts';
 import { answer, readMemo, Refused } from './quotes.ts';
 import type { Sender } from './send.ts';
@@ -19,6 +20,8 @@ interface Setup {
   files?: ReturnType<typeof site>;
   /** ZEC in dollars */
   price?: () => Promise<number>;
+  /** the way to NEAR's confidential quotes, if there is a key */
+  near?: ReturnType<typeof partner>;
 }
 
 /** What the desk can only do once its contracts are there. */
@@ -69,7 +72,7 @@ const progress = (status: 'PENDING_DEPOSIT' | 'PROCESSING' | 'SUCCESS', hash?: s
  * The test desk plays the part NEAR's 1Click service has on the live network, at the same paths. It
  * serves the site too, so one program at one address is all there is to run.
  */
-export function desk({ client, sender, keys, page, files, price = zecPrice }: Setup) {
+export function desk({ client, sender, keys, page, files, price = zecPrice, near }: Setup) {
   let routes: Routes = {};
   let facts = async () => 'export default null';
   let asked = 0;
@@ -117,6 +120,9 @@ export function desk({ client, sender, keys, page, files, price = zecPrice }: Se
         const to = forPay(body);
         return { hash: await sender.write({ address: at.dollars[0].address, abi: dollarAbi, functionName: 'transfer', args: [to, PAYMENT] }) };
       },
+
+      /** A confidential quote from NEAR itself, for the contract to check. */
+      ...(near && { 'POST /near/v0/quote': (body: Record<string, unknown>) => near.quote(body) }),
     };
   };
 

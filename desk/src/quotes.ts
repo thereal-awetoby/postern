@@ -62,6 +62,7 @@ export function answer(request: Request, desk: Desk, now = Date.now()): SignedQu
       deadline: later(now),
       ...(request.quoteWaitingTimeMs && { quoteWaitingTimeMs: request.quoteWaitingTimeMs }),
       ...(request.referral && { referral: request.referral }),
+      ...(request.confidentiality && { confidentiality: String(request.confidentiality) }),
       ...half.quoteRequest,
     },
     quote: { timeEstimate: 90, refundFee: '0', deadline: later(now), timeWhenInactive: later(now), ...half.quote },

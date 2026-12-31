@@ -9,6 +9,7 @@ import { desk } from './desk.ts';
 import { Events } from './events.ts';
 import { keysFrom } from './keys.ts';
 import { Mover } from './mover.ts';
+import { partner } from './partner.ts';
 import { LARGEST } from './quotes.ts';
 import { sender as from } from './send.ts';
 import { RESERVE, Settler } from './settle.ts';
@@ -16,10 +17,12 @@ import { site } from './site.ts';
 import { publish } from './source.ts';
 import { zcashTool } from './tool.ts';
 import { Walker } from './walker.ts';
+import { why } from './why.ts';
 import { Zcash } from './zcash.ts';
 
 const BNB_FAUCET = 'https://ghostchain.io/faucet/bnb-testnet';
 const ZEC_FAUCET = 'https://faucet.testnet.valargroup.dev';
+const NEAR_KEYS = 'https://partners.near-intents.org';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -31,17 +34,18 @@ if (!process.env.DESK_SECRET) {
   writeFileSync(env, `DESK_SECRET=${process.env.DESK_SECRET}\n`, { flag: 'a', mode: 0o600 });
   console.log('Made a secret for the desk in desk/.env. Git leaves it out. Keep a copy, and show it to nobody.');
 }
-const { DESK_SECRET, PORT = '8787', RPC, ZCASH_TOOL, ZCASH_DIR = `${folder}.zcash`, ZCASH_SERVER = 'zecrocks' } = process.env;
+const { DESK_SECRET, NEAR_KEY, PORT = '8787', RPC, ZCASH_TOOL, ZCASH_DIR = `${folder}.zcash`, ZCASH_SERVER = 'zecrocks' } = process.env;
+
+const now = () => new Date().toISOString().slice(0, 19);
 
 /** The last things the desk did. They are on its page too. */
-const said: string[] = [];
-let latest = '';
+const said: { at: string; line: string; again: number; last?: string }[] = [];
 const say = (line: string) => {
-  if (line === latest) return;
-  latest = line;
-  said.push(`${new Date().toISOString().slice(0, 19)} ${line}`);
+  const before = said.at(-1);
+  if (before?.line === line) return void Object.assign(before, { again: before.again + 1, last: now() });
+  said.push({ at: now(), line, again: 0 });
   if (said.length > 25) said.shift();
-  console.log(said.at(-1));
+  console.log(now(), line);
 };
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -51,7 +55,7 @@ async function insist<T>(what: string, attempt: () => Promise<T>): Promise<T> {
     try {
       return await attempt();
     } catch (error) {
-      say(`${what}: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
+      say(`${what}: ${why(error)}`);
       await pause(10_000);
     }
   }
@@ -69,6 +73,9 @@ const zcash = new Zcash({ dir: ZCASH_DIR, words: keys.zcash, birthday: 4_778_000
 const holds = async () => formatEther(await client.getBalance({ address: sender.address }));
 let contracts = 'not there yet';
 let zec = 'still reading the chain';
+let confidential = NEAR_KEY ? 'there is a key, and NEAR is being asked' : `not without a key from ${NEAR_KEYS}. NEAR_KEY in desk/.env is for that`;
+/** How far the desk has read each chain, and when. */
+const upTo = { bnb: '-', zcash: '-' };
 
 /** For whoever runs the desk. */
 const page = async () => `Postern test desk
@@ -84,13 +91,22 @@ Its address on Zcash testnet, and the test ZEC there
   ${zcash.address || '-'}
   ${zec}
 
+Confidential quotes from NEAR's live service
+  ${confidential}
+
+It has read
+  BNB testnet up to ${upTo.bnb}
+  Zcash testnet up to ${upTo.zcash}
+  It is ${now()} here
+
 Lately
-${said.map((line) => `  ${line}`).join('\n')}
+${said.map(({ at, line, again, last }) => `  ${at} ${line}${again ? ` (${again} more times, the last at ${last})` : ''}`).join('\n')}
 `;
 
 const built = fileURLToPath(new URL('../../app/dist', import.meta.url));
 const files = existsSync(built) ? site(built) : undefined;
-const { server, start, busy } = desk({ client, sender, keys, page, files });
+const near = NEAR_KEY ? partner(NEAR_KEY) : undefined;
+const { server, start, busy } = desk({ client, sender, keys, page, files, near });
 server.listen(Number(PORT), () => say(`${files ? 'the site and the desk are' : 'the desk is'} on port ${PORT}`));
 
 const zcashReady = insist('Zcash testnet', async () => zcash.start(ZCASH_TOOL ?? (await zcashTool(folder)))).then(() => say(`it takes ZEC at ${zcash.address}`));
@@ -108,6 +124,18 @@ const at = await insist('BNB testnet', async () => {
   throw new Error('waiting for the contracts to show up');
 });
 at.walker = keys.walker.address;
+void (async () => {
+  while (near && !at.confidential) {
+    try {
+      at.confidential = await near.best();
+      confidential = `yes, ${at.confidential} ones`;
+    } catch (error) {
+      // A key that does not work now will not work a second later.
+      confidential = `not right now. ${why(error)}`;
+      await pause(10 * MINUTE);
+    }
+  }
+})();
 contracts = JSON.stringify(at, null, 2).replaceAll('\n', '\n  ');
 say(`the contracts are at ${at.network}`);
 await insist('BNB testnet', () => stock(client, sender, at));
@@ -118,7 +146,9 @@ if (!RPC)
     (error: Error) => say(`the source of the contracts: ${error.message}`),
   );
 
-const events = new Events(client, at);
+// The first node is the only one that answers for thousands of blocks at once. A private chain starts
+// all over again now and then, so nothing about it is kept.
+const events = new Events(client, at, RPC ? {} : { far: connect([urls[0]]), file: `${ZCASH_DIR}.events.json`, say });
 const settler = new Settler({ client, sender, at, events, keys, zcash, say });
 const mover = new Mover({ client, sender, at, events, quotes: `http://localhost:${PORT}`, largest: LARGEST, say });
 start({ at, settler, zcashAddress: () => zcash.address });
@@ -136,6 +166,7 @@ async function keepOn(what: string, often: number, seldom: number, round: () => 
 
 void keepOn('BNB testnet', 4_000, MINUTE / 2, async () => {
   await events.read();
+  upTo.bnb = `block ${events.next - 1n} at ${now()}`;
   await mover.round();
 });
 void zcashReady.then(() =>
@@ -143,6 +174,7 @@ void zcashReady.then(() =>
     await settler.round();
     const spendable = await zcash.spendable();
     zec = spendable ? String(spendable / 1e8) : `nothing yet. ${ZEC_FAUCET} has some`;
+    upTo.zcash = `block ${zcash.height()} at ${now()}`;
   }),
 );
 
@@ -155,7 +187,7 @@ void zcashReady.then(async () => {
     if ((!last || Date.now() - last.made > DAY) && !busy()) {
       await walker.walk().catch(async (error: Error) => {
         // Every trip takes some test ZEC, so one that went wrong is not tried again right away.
-        say(`its own trip: ${error.message.split('\n')[0]}`);
+        say(`its own trip: ${why(error)}`);
         await pause(4 * 60 * MINUTE);
       });
     }

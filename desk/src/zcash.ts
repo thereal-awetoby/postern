@@ -118,6 +118,11 @@ export class Zcash {
     return balance.ironwood_spendable + balance.orchard_spendable;
   }
 
+  /** The last block it has read. */
+  height() {
+    return this.look<{ height: number }>('SELECT MAX(height) AS height FROM blocks')[0].height;
+  }
+
   private notes(where: string): Note[] {
     // An account shows up once for every transaction it had a part in.
     const from = `v_tx_outputs JOIN accounts desk ON desk.name = 'desk' JOIN v_transactions t ON t.txid = v_tx_outputs.txid AND t.account_uuid = desk.uuid`;

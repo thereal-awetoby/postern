@@ -3,6 +3,7 @@ import { askForQuote, forContract } from '../../app/src/lib/near.ts';
 import { dollarAbi, posternAbi, rulesOf, type Deployment } from '../../app/src/lib/testnet.ts';
 import type { Events } from './events.ts';
 import type { Sender } from './send.ts';
+import { why } from './why.ts';
 
 const DOLLAR = 10n ** 18n;
 /** Each swap has a flat fee, so very small amounts wait for company. */
@@ -47,7 +48,7 @@ export class Mover {
         await this.move(job);
       } catch (error) {
         this.resting.set(key, Date.now() + REST);
-        say?.(`${formatEther(job.amount)} ${job.dollar.name} stays for now: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
+        say?.(`${formatEther(job.amount)} ${job.dollar.name} stays for now: ${why(error)}`);
       }
     }
   }

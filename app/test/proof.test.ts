@@ -16,7 +16,7 @@ const quote = (usd: number, zec: string, at: number) =>
   ({
     timestamp: new Date(at).toISOString(),
     signature: `ed25519:${base58.encode(new Uint8Array(64).fill(7))}`,
-    quoteRequest: { recipient: wallet.address, refundTo: zeroAddress, slippageTolerance: 100 },
+    quoteRequest: { recipient: wallet.address, refundTo: zeroAddress, slippageTolerance: 100, confidentiality: 'advanced', appFees: [] },
     quote: { amountIn: '1', minAmountIn: '1', amountOut: `${usd}`, minAmountOut: `${usd}`, refundFee: '1', withdrawFee: '1', timeEstimate: 60, amountOutFormatted: `${usd}`, amountInFormatted: zec },
   }) as SignedQuote;
 const paid = (usd: number, zec: number, at: number) => ({ id: hash(), usd, token: 'USDT' as const, at, gone: at, trip: { bnb: hash(), zec } });

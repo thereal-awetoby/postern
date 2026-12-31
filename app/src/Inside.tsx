@@ -211,7 +211,7 @@ const NewAddress = ({ seen }: { seen: NonNullable<Reuse> }) => (
   <div className="card list" role="status">
     <Row picture={<img className="app-icon" src={noir} alt="" />} title="Make a new address in Noir" note="Under your account name, in Zcash settings">
       <p className="aside">
-        Press “Generate new shielded address”. NEAR shows where a refund would go, and right now that is the address {seen === 'door' ? 'on your door, which would tie this wallet to you' : 'you used for another wallet, which would tie the two together'}. Your balance stays the same.
+        Press “Generate new shielded address”. NEAR sees where a refund would go, and right now that is the address {seen === 'door' ? 'on your door, which would tie this wallet to you' : 'you used for another wallet, which would tie the two together'}. Your balance stays the same.
       </p>
     </Row>
   </div>
