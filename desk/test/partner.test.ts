@@ -3,7 +3,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { ed25519 } from '@noble/curves/ed25519';
-import { parseUnits } from 'viem';
+import { base58 } from '@scure/base';
+import { parseUnits, sha256, toBytes } from 'viem';
 import { askForQuote, askForReturn, signedText, ZEC, type SignedQuote } from '../../app/src/lib/near.ts';
 import { partner } from '../src/partner.ts';
 import { Refused, sign } from '../src/quotes.ts';
@@ -93,4 +94,51 @@ test('it is of no use for anything but Postern', async () => {
   assert.equal(near.asked.length, before);
   for (let i = 0; i < 30; i++) await quote(request);
   await assert.rejects(quote(request), /Too many/);
+});
+
+test('NEAR signs a real confidential quote for the way back with the key that the contract has', () => {
+  // Its live service gave this one on 31 December 2026. Both addresses are public examples, so nobody paid
+  // it. One for the way in is in the tests of the contract.
+  const real = {
+    timestamp: '2026-12-31T18:26:30.182Z',
+    signature: 'ed25519:4CzNALVSeyQXgGvUWFrBAVnqKP3PHWD4XPaqAmXX4q6kfa2bkovtRXbHusjpkdCJhc9hauTGtdmPL5Kqg6gcc8dQ',
+    quoteRequest: {
+      dry: false,
+      swapType: 'EXACT_OUTPUT',
+      slippageTolerance: 100,
+      originAsset: ZEC,
+      depositType: 'ORIGIN_CHAIN',
+      destinationAsset: USDT,
+      amount: '25000000000000000000',
+      refundTo: zcashAddress,
+      refundType: 'ORIGIN_CHAIN',
+      recipient: owner,
+      recipientType: 'DESTINATION_CHAIN',
+      deadline: '2026-12-31T20:26:30.063Z',
+      quoteWaitingTimeMs: 3000,
+      confidentiality: 'advanced',
+    },
+    quote: {
+      amountIn: '2492722',
+      amountInFormatted: '0.02492722',
+      amountInUsd: '25.347991473600',
+      minAmountIn: '2467794',
+      amountOut: '25000000000000000000',
+      amountOutFormatted: '25.0',
+      amountOutUsd: '24.981325000000',
+      minAmountOut: '25000000000000000000',
+      timeEstimate: 460,
+      refundFee: '32000',
+      withdrawFee: '10047187790345698',
+      deadline: '2027-01-03T20:26:30.063Z',
+      timeWhenInactive: '2027-01-03T20:26:30.063Z',
+      depositAddress: 't1es5prdtxLUUHT8FQYMMRnZaRjzjTCvUDu',
+    },
+  } satisfies SignedQuote;
+  const key = base58.decode('reYaWhvwu8Jzo3WUM3zhn6VrhuMEF4eADL17qtRVifc');
+  const signed = (q: SignedQuote) => ed25519.verify(base58.decode(q.signature.slice(8)), toBytes(base58.encode(sha256(toBytes(signedText(q)), 'bytes'))), key);
+  assert.ok(signed(real));
+  assert.ok(!signed({ ...real, quote: { ...real.quote, amountIn: '2492723' } }));
+  // It does not sign that the swap is confidential. So the site looks at the answer, and stops if it is not.
+  assert.ok(signed({ ...real, quoteRequest: { ...real.quoteRequest, confidentiality: 'public' } }));
 });

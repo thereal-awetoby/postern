@@ -1,5 +1,7 @@
 # Postern
 
+![A small door in a wall stands open, and a payment of 340 USDT is on its way in](app/public/card.jpg)
+
 Postern lets a BNB Chain address that people already know keep receiving money without keeping it. The money is swapped into shielded ZEC in the owner's own Zcash wallet. From there it can come back to new BNB Chain wallets with no direct link on chain to the old one.
 
 It runs on the BNB and Zcash test networks at **[postern.asgaya.org](https://postern.asgaya.org)**.
@@ -7,6 +9,17 @@ It runs on the BNB and Zcash test networks at **[postern.asgaya.org](https://pos
 - `contracts`: the contract that empties the known address
 - `app`: the site. `index.html` is the landing page, `app.html` the app.
 - `desk`: stands in for NEAR's swap service on the test networks, moves what lands at open doors, and makes a whole trip of its own every day
+
+## What is real today
+
+| | |
+|---|---|
+| The contract | It runs on BNB testnet. A second copy there has the settings of BNB Chain and accepts quotes from NEAR's live service. |
+| Shielded ZEC | Real transactions on Zcash testnet, to and from the owner's own wallet. |
+| Nym | The real network, on both routes. |
+| NEAR Intents | Real confidential quotes from the live service, both ways. [Anyone can get one](https://postern.asgaya.org/quote.html) and watch the contract check it. NEAR has no test network, so on the test networks our own server makes the swaps. |
+
+On BNB Chain itself the contract is not deployed yet.
 
 ## On the public test networks
 
@@ -36,7 +49,7 @@ Zcash shows neither the amounts nor the addresses of the two in the middle. Ever
 
 Whoever hands in the quote cannot change where the money goes. USDT and USDC that arrive later can follow without another signature, because the owner approved the contract once. BNB cannot be approved that way, so the owner sends it in one tap.
 
-Every event names the block of the owner's event before it. The site starts from the latest one and reads back from there, so a public node is enough and no server has to keep an index.
+Every event names the block of the owner's event before it. The site starts from the latest one and reads back from there, so a public node is enough and no server has to keep an index. After some time such a node no longer looks for events in an old block, but it still has the block itself. Then the site takes the events from the block's transactions.
 
 ## How money comes back
 
@@ -67,7 +80,16 @@ What this adds can be counted, because both sides are public. These are the numb
 
 No two of the 18 were within 3% of each other in the same token, so the size alone leads to one line. Of the 240, two were within 1.5% of $600. So size and time still narrow it down. That is why the site warns about an amount that fits what came in, and can wait up to three days before it sends.
 
-NEAR gives confidential quotes only to partners, who have a key, and signs them the same way as ordinary ones, so the contract takes them as it is. A key in a web page would be anyone's. So the desk keeps it and passes the question on, and it does that for nothing but confidential swaps between ZEC and BNB Chain. "Try NEAR", in the rules of an open door, gets such a quote from NEAR's live service and has the contract on BNB testnet check who signed it.
+NEAR gives confidential quotes only to partners, who have a key, and signs them the same way as ordinary ones, so the contract takes them as it is. A key in a web page would be anyone's. So the desk keeps it and passes the question on, and it does that for nothing but confidential swaps between ZEC and BNB Chain. On [postern.asgaya.org/quote.html](https://postern.asgaya.org/quote.html) anyone can get such a quote from NEAR's live service and have the contract on BNB testnet check who signed it. It takes no wallet. "Try NEAR", in the rules of an open door, does the same.
+
+The first two came on 31 December 2026, both of the most confidential kind, `advanced`:
+
+| | Goes in | Comes out | NEAR's deposit address |
+|---|---|---|---|
+| Way in | 25 USDT on BNB Chain | 0.0241396 ZEC at a shielded address | `0xBc32eb5b633131CE6e3d4691080c6adB4b3Dc94c` |
+| Way back | 0.02492722 ZEC | 25 USDT on BNB Chain | `t1es5prdtxLUUHT8FQYMMRnZaRjzjTCvUDu` |
+
+The contract on BNB testnet found NEAR's signature under the first one good, and bad once a digit was changed. Nobody paid either of them. Both are in the tests, where the contract moves test dollars into the first.
 
 ## What the contract refuses
 
@@ -168,8 +190,8 @@ This is a tour with sample money. The payout rules, the address checks and "Look
 
 NEAR Intents has no test network, so two things stand in there:
 
-- `TestNetwork.sol` deploys the same contract with test USDT and USDC that anyone can make. Next to it is a second copy with the settings of BNB Chain. Hand that one a quote from NEAR's live service and it accepts NEAR's signature, then stops at the transfer, because the real dollars are not on this network. The site does this under "Try NEAR", and shows that the contract refuses the same quote with one digit changed.
-- `desk` answers with quotes in NEAR's format, signed with a key of its own. It pays out real test ZEC from a shielded wallet, and test dollars for ZEC that comes back. It also gives visitors test money and moves what lands at open doors. Its Zcash wallet has a second account for its own daily trip, which goes the same way as everyone else's.
+- `TestNetwork.sol` deploys the same contract with test USDT and USDC that anyone can make. Next to it is a second copy with the settings of BNB Chain. Hand that one a quote from NEAR's live service and it accepts NEAR's signature, then stops at the transfer, because the real dollars are not on this network. `quote.html` and "Try NEAR" do this, and show that the contract refuses the same quote with one digit changed.
+- `desk` answers with quotes in NEAR's format, signed with a key of its own. It pays out real test ZEC from a shielded wallet, and test dollars for ZEC that comes back. It also gives visitors test money and moves what lands at open doors. Test ZEC is scarce, so an address gets three test payments a day, and none when the desk could not pay out the ZEC for it. Its Zcash wallet has a second account for its own daily trip, which goes the same way as everyone else's. What is left there goes back to the desk before the next one.
 
 The desk serves the site as well, so there is one program to run, at one address. It needs Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12), Node 22.18 or newer and 512 MB of memory:
 
@@ -181,7 +203,7 @@ npm start
 
 Then point a domain with https at port 8787, or a folder of one. `PORT` names another port. People reach the desk through Nym, so nothing in front of it may stop visitors who come from a data center.
 
-The desk sets itself up. Its page at `/desk` says which address needs test BNB, how much and where to get it. Then the desk compiles the contracts, puts them on BNB testnet and hands their source to [Sourcify](https://sourcify.dev), and the site finds them. With test ZEC in its Zcash wallet it pays out too. With `NEAR_KEY` in `desk/.env`, a key from [NEAR's partner portal](https://partners.near-intents.org), "Try NEAR" gets confidential quotes. Without one it gets ordinary ones.
+The desk sets itself up. Its page at `/desk` says which address needs test BNB, how much and where to get it. Then the desk compiles the contracts, puts them on BNB testnet and hands their source to [Sourcify](https://sourcify.dev), and the site finds them. With test ZEC in its Zcash wallet it pays out too. With `NEAR_KEY` in `desk/.env`, a key from [NEAR's partner portal](https://partners.near-intents.org), `quote.html` and "Try NEAR" get confidential quotes. Without one they get ordinary ones.
 
 That wallet is [zcash-devtool](https://github.com/zcash/zcash-devtool), the command line wallet of the Zcash developers, who publish no builds of it. `.github/workflows/zcash.yml` makes them from their source and puts them under Releases, and the desk fetches one when it first starts. On other systems you can make your own:
 
@@ -189,7 +211,7 @@ That wallet is [zcash-devtool](https://github.com/zcash/zcash-devtool), the comm
 cargo install --locked --no-default-features --git https://github.com/zcash/zcash-devtool --rev 952200c305d68a05402a2ae5b5c628ee76e63194
 ```
 
-Everything the desk owns is made from one secret, `DESK_SECRET`. If there is none, the desk makes one and keeps it in `desk/.env`, which git leaves out. Keep a copy of that file. The desk has no database. What it paid in ZEC is in the memos of its Zcash wallet, and what it paid in dollars is on the test contract, so a desk that lost everything but its secret goes on without paying anyone twice. All it writes down is how far it has read BNB testnet, in a file next to that wallet, because most public nodes give no more than 100 blocks at a time. `/desk` says how far it is, and what went wrong lately.
+Everything the desk owns is made from one secret, `DESK_SECRET`. If there is none, the desk makes one and keeps it in `desk/.env`, which git leaves out. Keep a copy of that file. The desk has no database. What it paid in ZEC is in the memos of its Zcash wallet, and what it paid in dollars is on the test contract, so a desk that lost everything but its secret goes on without paying anyone twice. All it writes down is how far it has read BNB testnet, in a file next to that wallet, because most public nodes give no more than 100 blocks at a time. `/desk` says how far it is, how many visitors its test coins are good for, and what went wrong lately.
 
 ## Run the tests
 
@@ -198,7 +220,7 @@ cd contracts && forge test
 npm test
 ```
 
-The contract tests check a signature NEAR published for its own SDK, compare the signed text with the output of that SDK, and compare random signatures with Foundry's. The site's tests use address vectors published by Zcash. The desk's tests start a private chain with Foundry, deploy everything on it, and pay an open door.
+The contract tests check a signature NEAR published for its own SDK, compare the signed text with the output of that SDK, compare random signatures with Foundry's, and move dollars into a confidential swap that NEAR's live service signed. The site's tests use address vectors published by Zcash. The desk's tests start a private chain with Foundry, deploy everything on it, and pay an open door.
 
 The whole trip was also made with the MetaMask 13.61 and Noir Wallet 2.3 extensions in one browser: connecting, the three signatures, a payment, the ZEC arriving in Noir, sending it on, the payout and the proof. That ran on private copies of both networks, with Zebra 8 and lightwalletd under the rules that Zcash testnet has had since block 4,726,000 (NU8). With the Rabby 0.94 extension, connecting, adding the network and the three signatures were tried there too.
 

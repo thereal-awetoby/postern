@@ -51,7 +51,7 @@ const paid = [
   [80, usdc],
   [1450, usdt],
   [600, usdc],
-  [420, usdt],
+  [340, usdt],
 ] as const;
 const EVERY = 2.5;
 const TAKES = 3.4;

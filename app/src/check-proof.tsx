@@ -2,14 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { formatUnits } from 'viem';
 import { Badge, Proof as Link, Row } from './Controls';
-import { Icon } from './Icon';
 import { contracts, DESK, prepare } from './lib/network';
 import { askChain, type Facts } from './lib/proven';
 import { newestText } from './lib/record';
-import { DIRECT, goDirect, known as road, useRoads } from './lib/roads';
+import { known as road, useRoads } from './lib/roads';
 import { connect } from './lib/testnet';
 import { dollars, short } from './money';
-import { Mark } from './Outside';
+import { isBlocked, Top, WithoutNym } from './Page';
 import { covered, madeAt, read, signersOf, type Proof } from './proof';
 import { Token } from './Token';
 import './styles.css';
@@ -48,8 +47,7 @@ function CheckProof() {
   const [over, setOver] = useState(false);
   const [reading, setReading] = useState(showOurs);
   const { known, apart } = useRoads();
-  // Some networks block Nym. Whoever is in one can still find out whether a proof is true.
-  const blocked = !DIRECT && [known, apart].some((r) => r.state === 'slow' || r.state === 'down') && (reading || wrong === SILENT || !!(checked && !checked.facts));
+  const blocked = isBlocked(known, apart) && (reading || wrong === SILENT || !!(checked && !checked.facts));
 
   /** Only the last question counts. */
   const asked = useRef(0);
@@ -102,15 +100,7 @@ function CheckProof() {
 
   return (
     <main className="report" data-over={over || undefined}>
-      <header>
-        <svg className="tile" viewBox="0 0 42 42" aria-hidden="true">
-          <Mark />
-        </svg>
-        <strong>Postern</strong>
-        <a className="round" href="./" aria-label="Back to Postern">
-          <Icon name="close" />
-        </a>
-      </header>
+      <Top />
       <h1>Check a proof</h1>
       <p>Someone gave you a file from Postern, to show you where the money in one of their wallets came from. This page reads the file in your browser and asks BNB Chain whether it is true.</p>
       <div className="report-run">
@@ -138,28 +128,7 @@ function CheckProof() {
           )}
         </div>
       )}
-      {blocked && (
-        <ul className="card list report-wrong">
-          <li>
-            <Row
-              picture={<Badge name="alert" />}
-              title="Nym can’t be reached from here"
-              note="Without it, the nodes that are asked see your IP address."
-              end={
-                <button
-                  className="small-button gold"
-                  onClick={() => {
-                    goDirect();
-                    again();
-                  }}
-                >
-                  Go on without
-                </button>
-              }
-            />
-          </li>
-        </ul>
-      )}
+      {blocked && <WithoutNym onGo={again} />}
       {checked && <Result {...checked} />}
     </main>
   );

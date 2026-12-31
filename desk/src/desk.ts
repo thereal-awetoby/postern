@@ -1,11 +1,11 @@
 import { createServer, type IncomingMessage } from 'node:http';
-import { getAddress, isAddress, parseEther, type Address, type PublicClient } from 'viem';
+import { formatEther, getAddress, isAddress, parseEther, type Address, type PublicClient } from 'viem';
 import { ZEC } from '../../app/src/lib/near.ts';
 import { dollarAbi, ENOUGH, posternAbi, type Deployment } from '../../app/src/lib/testnet.ts';
 import type { Keys } from './keys.ts';
 import type { partner } from './partner.ts';
 import { zecPrice } from './price.ts';
-import { answer, readMemo, Refused } from './quotes.ts';
+import { answer, mustHave, readMemo, Refused } from './quotes.ts';
 import type { Sender } from './send.ts';
 import { GAS, RESERVE, type Settler } from './settle.ts';
 import type { site } from './site.ts';
@@ -34,8 +34,11 @@ interface Ready {
 
 type Routes = Record<string, (body: Record<string, unknown>, query: URLSearchParams) => Promise<unknown>>;
 
-const PAYMENT = parseEther('15');
+export const PAYMENT = parseEther('15');
+/** Test money is free, but the ZEC it turns into is scarce. */
+const PAYMENTS = 3;
 const EVERY = 15_000;
+const DAY = 864e5;
 
 async function read(request: IncomingMessage) {
   let text = '';
@@ -50,14 +53,16 @@ async function read(request: IncomingMessage) {
   }
 }
 
-/** Test money is free, but each address has to wait a little before it gets more. */
-function visitors() {
-  const last = new Map<Address, number>();
+/** Each address has to wait a little before it gets more, and gets only so much a day. */
+function visitors(most = Infinity) {
+  const came = new Map<Address, number[]>();
   return ({ to }: Record<string, unknown>) => {
     if (typeof to !== 'string' || !isAddress(to)) throw new Refused('to has to be a BNB Chain address');
     const address = getAddress(to);
-    if (Date.now() - (last.get(address) ?? 0) < EVERY) throw new Refused('One at a time, every 15 seconds.');
-    last.set(address, Date.now());
+    const times = (came.get(address) ?? []).filter((at) => Date.now() - at < DAY);
+    if (Date.now() - (times.at(-1) ?? 0) < EVERY) throw new Refused('One at a time, every 15 seconds.');
+    if (times.length >= most) throw new Refused(`That was test payment ${most} of ${most} for today. Test ZEC is scarce.`);
+    came.set(address, [...times, Date.now()]);
     return address;
   };
 }
@@ -78,7 +83,7 @@ export function desk({ client, sender, keys, page, files, price = zecPrice, near
   let asked = 0;
 
   const start = ({ at, settler, zcashAddress }: Ready) => {
-    const [forGas, forPay] = [visitors(), visitors()];
+    const [forGas, forPay] = [visitors(), visitors(PAYMENTS)];
     const balance = (address: Address) => client.getBalance({ address });
     // The same for everyone, so the site can load it like its other files.
     facts = async () => `export default ${JSON.stringify({ ...at, zec: await price() })}`;
@@ -91,7 +96,7 @@ export function desk({ client, sender, keys, page, files, price = zecPrice, near
         { assetId: ZEC, decimals: 8, blockchain: 'zec', symbol: 'ZEC', price: await price() },
       ],
 
-      'POST /v0/quote': async (body) => answer(body, { dollars: at.dollars, zecPrice: await price(), zcashAddress: zcashAddress(), keys }),
+      'POST /v0/quote': async (body) => answer(body, { dollars: at.dollars, zecPrice: await price(), free: settler.free, zcashAddress: zcashAddress(), keys }),
 
       'GET /v0/status': async (_, query) => {
         const [address, memo] = [query.get('depositAddress') ?? '', query.get('depositMemo')];
@@ -117,6 +122,7 @@ export function desk({ client, sender, keys, page, files, price = zecPrice, near
 
       /** Someone paying the address you share, so there is something to see. */
       'POST /pay': async (body) => {
+        mustHave(Number(formatEther(PAYMENT)), { zecPrice: await price(), free: settler.free });
         const to = forPay(body);
         return { hash: await sender.write({ address: at.dollars[0].address, abi: dollarAbi, functionName: 'transfer', args: [to, PAYMENT] }) };
       },

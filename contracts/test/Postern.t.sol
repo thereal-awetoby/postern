@@ -8,6 +8,7 @@ interface Vm {
     function assume(bool ok) external pure;
     function createEd25519Key(bytes32 salt) external pure returns (bytes32 publicKey, bytes32 privateKey);
     function deal(address who, uint256 amount) external;
+    function etch(address where, bytes calldata code) external;
     function expectEmit(address emitter) external;
     function expectRevert(bytes4 reason) external;
     function expectRevert(bytes calldata reason) external;

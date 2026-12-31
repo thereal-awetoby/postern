@@ -13,6 +13,8 @@ const IN = parseEther('15');
 const OUT = parseEther('10');
 /** What the desk must have in ZEC, so that a trip never takes the last of it from a visitor. */
 const SPARE = 5_000_000;
+/** What stays with the wallet that makes the trips. It has to cover the fee of a transaction with many parts. */
+const STAYS = 100_000;
 const HOUR = 36e5;
 
 interface Setup {
@@ -21,7 +23,7 @@ interface Setup {
   sender: Sender;
   at: Deployment;
   settler: Pick<Settler, 'out' | 'payout'>;
-  zcash: Pick<Zcash, 'fresh' | 'spendable' | 'send'>;
+  zcash: Pick<Zcash, 'fresh' | 'balance' | 'send'>;
   keys: Keys;
   /** where quotes come from */
   quotes: string;
@@ -58,7 +60,10 @@ export class Walker {
     const [{ address: token, id, name }] = at.dollars;
     const usdt = { address: token, abi: dollarAbi } as const;
     const known = keys.walker.address;
-    if ((await zcash.spendable()) < SPARE) return null;
+    if ((await zcash.balance()).spendable < SPARE) return null;
+    // What was left over last time goes back to the desk, so a trip costs hardly more than its fees.
+    const left = (await zcash.balance('walker')).spendable - STAYS;
+    if (left > STAYS) await zcash.send([{ to: await zcash.fresh(), zatoshis: left, memo: 'Left over from a trip' }], 'walker').catch(() => {});
 
     if ((await client.getBalance({ address: known })) < ENOUGH) await sender.pay(known, GAS);
     if ((await client.readContract({ ...usdt, functionName: 'allowance', args: [known, at.postern] })) < maxUint256 / 2n) await own.write({ ...usdt, functionName: 'approve', args: [at.postern, maxUint256] });
@@ -70,7 +75,7 @@ export class Walker {
     const moved = await this.until('the contract to move it', () => this.moveAfter(last));
     const { txid } = await this.until('the ZEC to be paid', async () => settler.out.get(moved.deposit));
     const before = moved.zatoshis;
-    await this.until('the ZEC to arrive', async () => (settler.out.get(moved.deposit)?.mined && (await zcash.spendable('walker')) >= before) || null);
+    await this.until('the ZEC to arrive', async () => (settler.out.get(moved.deposit)?.mined && (await zcash.balance('walker')).spendable >= before) || null);
 
     // Part of it comes back, to a wallet that has never been used.
     const wallet = keys.fresh(moved.deposit);

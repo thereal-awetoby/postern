@@ -4,11 +4,11 @@ import { faultOfZcash } from './check';
 import { Badge, Pick, Row, Switch } from './Controls';
 import { Icon } from './Icon';
 import { DESK } from './lib/network';
-import type { Checked } from './lib/proof';
 import { round, short } from './money';
 import { Paste } from './Paste';
 import type { Source } from './source';
 import { Token } from './Token';
+import { useLiveQuote } from './useLiveQuote';
 import { shielded } from './zcash.ts';
 
 interface Props {
@@ -148,22 +148,9 @@ export function DoorRules({ book, rules, signing, onSign, onDoor }: Props) {
   );
 }
 
-// Addresses from public examples. The quote is only looked at, so nothing is ever sent to them.
-const NOBODY = { owner: '0x52908400098527886E0F7030069857D2E4169EE7', zcash: 'u1ddnjsdcpm36r6aq79n3s68shjweksnmwtdltrh046s8m6xcws9ygyawalxx8n6hg6vegk0wh8zjnafxgh6msppjsljvyt0ynece3lvm0' } as const;
-
 /** Whose quotes the door takes, and a way to see the contract check a real one. */
 function Signer({ test }: { test: boolean }) {
-  const [check, setCheck] = useState<Checked | 'asking' | 'failed' | null>(null);
-  const ask = async () => {
-    setCheck('asking');
-    try {
-      const { checkLiveQuote } = await import('./lib/proof');
-      setCheck(await checkLiveQuote(NOBODY.owner, NOBODY.zcash));
-    } catch {
-      setCheck('failed');
-    }
-  };
-  const done = check !== null && typeof check === 'object';
+  const { state, quote, ask } = useLiveQuote();
   return (
     <>
       <Row
@@ -171,27 +158,27 @@ function Signer({ test }: { test: boolean }) {
         title="Quotes signed by"
         note={test ? 'Our test desk, in place of NEAR' : 'NEAR, and nobody else'}
         end={
-          <button className="small-button" disabled={check === 'asking'} onClick={ask}>
-            {check === 'asking' ? 'Asking' : done ? 'Again' : 'Try NEAR'}
+          <button className="small-button" disabled={state === 'asking'} onClick={ask}>
+            {state === 'asking' ? 'Asking' : quote ? 'Again' : 'Try NEAR'}
           </button>
         }
       />
-      {done && (
+      {quote && (
         <ol className="trip" aria-label="What the contract said">
           <li>
             <span>
-              A {check.confidential ? 'confidential' : 'live'} quote from NEAR, ${check.dollars} for {check.zec} ZEC
+              A {quote.confidential ? 'confidential' : 'live'} quote from NEAR, ${quote.dollars} for {quote.zec} ZEC
             </span>
-            <b>{check.real ? 'Accepted' : 'Refused'}</b>
+            <b>{quote.real ? 'Accepted' : 'Refused'}</b>
           </li>
           <li data-no>
             <span>The same quote with one digit changed</span>
-            <b>{check.changed ? 'Accepted' : 'Refused'}</b>
+            <b>{quote.changed ? 'Accepted' : 'Refused'}</b>
           </li>
         </ol>
       )}
-      {done && <p className="aside">Checked just now by the contract on BNB testnet. Nothing was paid.</p>}
-      {check === 'failed' && <p className="aside">NEAR did not answer. Try again in a moment.</p>}
+      {quote && <p className="aside">Checked just now by the contract on BNB testnet. Nothing was paid.</p>}
+      {state === 'failed' && <p className="aside">NEAR did not answer. Try again in a moment.</p>}
     </>
   );
 }
