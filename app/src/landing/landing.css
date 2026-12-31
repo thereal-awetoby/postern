@@ -216,6 +216,19 @@ button {
   width: 100%;
   height: 100%;
 }
+/* Where there is no WebGL: a picture that main.ts lays in place, and no walk up to its door. */
+img.wall {
+  width: auto;
+  height: auto;
+  max-width: none;
+  transform-origin: 0 0;
+}
+.walk[data-short] {
+  height: auto;
+}
+.beam[data-still] {
+  background: radial-gradient(min(600px, 88vw) min(830px, 122vw) at 50% 0, #ffc85a, #b06c12 22%, #46280a 52%, transparent 78%);
+}
 .painted {
   position: absolute;
   inset: 0;
@@ -884,7 +897,7 @@ button {
   align-items: center;
   gap: 9px;
 }
-.end img {
+.end li img {
   width: 26px;
   height: 26px;
   border-radius: 8px;

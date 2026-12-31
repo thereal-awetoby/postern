@@ -28,7 +28,7 @@ export const Badge = ({ name }: { name: IconName }) => (
 
 const chains = {
   bnb: { name: 'BNB', logo: bnb, explorer: 'https://testnet.bscscan.com/tx/' },
-  zcash: { name: 'Zcash', logo: zec, explorer: 'https://testnet.zecblock.com/tx/' },
+  zcash: { name: 'Zcash', logo: zec, explorer: 'https://testnet.zcashexplorer.app/transactions/' },
 };
 
 /** Opens a transaction where anyone can check it. */

@@ -39,6 +39,7 @@ async function ours() {
 }
 /** The landing page has a link to that one. */
 const showOurs = location.search === '?ours';
+const SILENT = 'BNB Chain did not answer. Try again in a minute.';
 
 /** Tells the person who got a proof whether to believe it. */
 function CheckProof() {
@@ -48,7 +49,7 @@ function CheckProof() {
   const [reading, setReading] = useState(showOurs);
   const { known, apart } = useRoads();
   // Some networks block Nym. Whoever is in one can still find out whether a proof is true.
-  const blocked = !DIRECT && [known, apart].some((r) => r.state === 'slow' || r.state === 'down');
+  const blocked = !DIRECT && [known, apart].some((r) => r.state === 'slow' || r.state === 'down') && (reading || wrong === SILENT || !!(checked && !checked.facts));
 
   /** Only the last question counts. */
   const asked = useRef(0);
@@ -57,7 +58,7 @@ function CheckProof() {
     const facts = await askChain(proof).catch(() => null);
     if (mine !== asked.current) return;
     if (facts) setChecked((c) => c && { ...c, facts });
-    else setWrong('BNB Chain did not answer. Try again in a minute.');
+    else setWrong(SILENT);
   };
   const take = async (text: string) => {
     setWrong('');
@@ -79,7 +80,7 @@ function CheckProof() {
     if (mine !== asked.current) return;
     setReading(false);
     if (text) void take(text);
-    else setWrong(text === null ? 'Our test wallet has not made a trip yet. Look again in half an hour.' : 'BNB Chain did not answer. Try again in a minute.');
+    else setWrong(text === null ? 'Our test wallet has not made a trip yet. Look again in half an hour.' : SILENT);
   };
 
   useEffect(() => {
@@ -127,17 +128,17 @@ function CheckProof() {
           {reading ? 'Reading it from BNB Chain' : 'Check that one'}
         </button>
       </p>
-      {wrong && !blocked && (
+      {wrong && !(blocked && wrong === SILENT) && (
         <div className="report-wrong" role="alert">
           <p>{wrong}</p>
-          {(checked || wrong.startsWith('BNB')) && (
+          {wrong === SILENT && (
             <button className="small-button" onClick={again}>
               Try again
             </button>
           )}
         </div>
       )}
-      {((checked && !checked.facts) || reading) && blocked && (
+      {blocked && (
         <ul className="card list report-wrong">
           <li>
             <Row

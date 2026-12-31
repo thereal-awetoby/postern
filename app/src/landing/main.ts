@@ -2,7 +2,7 @@ import { Grains, read } from '../grains';
 import { leaf, type Leaf } from '../leaf';
 import { Light } from '../light';
 import { find } from './find';
-import { EYE, Wall, type View } from './wall';
+import { EYE, Picture, Wall, type View } from './wall';
 import usdc from '../tokens/usdc.svg';
 import usdt from '../tokens/usdt.svg';
 
@@ -30,7 +30,7 @@ function whileSeen(element: Element, draw: (now: number) => void) {
   }).observe(element);
 }
 
-/** Without WebGL the stylesheet's own colours stay. */
+/** Nothing, where there is no WebGL. */
 function lit<T>(make: () => T): T | null {
   try {
     return make();
@@ -81,17 +81,22 @@ function layout() {
 }
 
 function outside() {
-  const wall = lit(() => new Wall($<HTMLCanvasElement>('.wall', view)));
+  const canvas = $<HTMLCanvasElement>('.wall', view);
+  const drawn = lit(() => new Wall(canvas));
+  const wall = drawn ?? new Picture(canvas);
+  // A picture cannot open its door, so there is no walk up to it.
+  walk.toggleAttribute('data-short', !drawn);
+  const short = still || !drawn;
   let at = layout();
   let flare = 0;
   addEventListener('resize', () => {
     at = layout();
-    wall?.fit();
+    wall.fit();
   });
 
   whileSeen(view, (now) => {
     const { w, h } = at;
-    const gone = still ? 0 : clamp(-walk.getBoundingClientRect().top / (walk.offsetHeight - h));
+    const gone = short ? 0 : clamp(-walk.getBoundingClientRect().top / (walk.offsetHeight - h));
     const zoom = ramp(0.03, 0.9, gone);
     const unit = at.unit * (at.close / at.unit) ** zoom;
     // As it gets closer, the door moves to the middle of what we see.
@@ -105,8 +110,8 @@ function outside() {
       flare,
     };
     flare *= 0.94;
-    if (!still) pay(now, gone, eye, wall?.lens ?? h);
-    wall?.draw(now, eye);
+    if (!still) pay(now, gone, eye, wall.lens);
+    wall.draw(now, eye);
 
     const k = unit / at.unit;
     const set = (name: string, value: string | number) => painted.style.setProperty(name, String(value));
@@ -153,6 +158,7 @@ function outside() {
 function inside() {
   const canvas = $<HTMLCanvasElement>('.beam');
   const beam = lit(() => new Light(canvas));
+  canvas.toggleAttribute('data-still', !beam);
   addEventListener('resize', () => beam?.fit());
   whileSeen(canvas, (now) => {
     const w = canvas.clientWidth;
@@ -222,18 +228,19 @@ function arches() {
 /** The door at the end. It opens for whoever wants to go in. */
 function end() {
   const foot = $('.end');
-  const wall = lit(() => new Wall($<HTMLCanvasElement>('.wall', foot)));
+  const canvas = $<HTMLCanvasElement>('.wall', foot);
+  const wall = lit(() => new Wall(canvas)) ?? new Picture(canvas);
   let open = 0.06;
   let wants = 0.06;
   const go = $('.open', foot);
   const near = (yes: boolean) => () => (wants = yes ? 0.62 : 0.06);
   go.onpointerenter = go.onfocus = near(true);
   go.onpointerleave = go.onblur = near(false);
-  addEventListener('resize', () => wall?.fit());
+  addEventListener('resize', () => wall.fit());
   whileSeen(foot, (now) => {
     open += (wants - open) * 0.07;
     const { x, y, unit } = stand(foot, go, 0.815);
-    wall?.draw(now, { x, y, unit, open, dark: 0, flare: 0 });
+    wall.draw(now, { x, y, unit, open, dark: 0, flare: 0 });
   });
 }
 
@@ -245,8 +252,11 @@ function bar() {
   const paint = () => {
     const under = (e: Element) => e.getBoundingClientRect().top < 48;
     const left = dark.getBoundingClientRect().bottom < 92;
-    const dusk = !still && walk.getBoundingClientRect().bottom < innerHeight + (walk.offsetHeight - innerHeight) * 0.125;
-    top.dataset.over = under(foot) ? 'wall' : left ? 'day' : beam.getBoundingClientRect().bottom < 90 ? 'night' : dusk ? 'beam' : 'wall';
+    const short = still || walk.hasAttribute('data-short');
+    const dusk = short ? under(dark) : walk.getBoundingClientRect().bottom < innerHeight + (walk.offsetHeight - innerHeight) * 0.125;
+    // Without the walk, the words and the door go up under the bar.
+    const day = left || (short && !dusk && scrollY > 24);
+    top.dataset.over = under(foot) ? 'wall' : day ? 'day' : beam.getBoundingClientRect().bottom < 90 ? 'night' : dusk ? 'beam' : 'wall';
     top.toggleAttribute('data-past', scrollY > innerHeight * 0.7);
     top.toggleAttribute('data-end', foot.getBoundingClientRect().top < innerHeight * 0.45);
   };

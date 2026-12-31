@@ -18,7 +18,7 @@ import { Events } from '../src/events.ts';
 import { keysFrom } from '../src/keys.ts';
 import { Mover } from '../src/mover.ts';
 import { sender as from } from '../src/send.ts';
-import { GAS, Settler, type Shielded } from '../src/settle.ts';
+import { GAS, LITTLE, Settler, type Shielded } from '../src/settle.ts';
 import { site } from '../src/site.ts';
 import { Walker } from '../src/walker.ts';
 import type { Note, Payment } from '../src/zcash.ts';
@@ -176,7 +176,7 @@ test('ZEC with the memo of a quote comes back as test dollars, once', { skip }, 
   await again.round();
   assert.deepEqual(await again.payout(memo), await settler.payout(memo));
   assert.equal(await holds(usdc.address, to), parseEther('20'));
-  assert.equal(await client.getBalance({ address: to }), GAS);
+  assert.equal(await client.getBalance({ address: to }), LITTLE);
   assert.equal(zcash.paid.length, 1);
   const { status, swapDetails } = await statusOf({ depositAddress: ZCASH, depositMemo: memo });
   assert.equal(status, 'SUCCESS');
